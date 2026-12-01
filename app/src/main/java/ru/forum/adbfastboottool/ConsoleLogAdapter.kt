@@ -94,7 +94,7 @@ internal class ConsoleLogAdapter(initialTextSizeSp: Float) : RecyclerView.Adapte
         )
     }
 
-    private fun renderAnsi(value: String, defaultColor: Int): CharSequence {
+    private fun renderAnsi(value: String, defaultColor: Int, lightMode: Boolean): CharSequence {
         val pattern = Regex("\\u001B\\[([0-9;]*)m")
         val matches = pattern.findAll(value).toList()
         if (matches.isEmpty()) return value
@@ -118,12 +118,20 @@ internal class ConsoleLogAdapter(initialTextSizeSp: Float) : RecyclerView.Adapte
         }
 
         fun ansiColor(code: Int): Int? {
-            val base = arrayOf(
+            val base = if (lightMode) arrayOf(
+                Color.rgb(40, 44, 52), Color.rgb(181, 47, 58), Color.rgb(35, 122, 67),
+                Color.rgb(133, 90, 0), Color.rgb(44, 96, 146), Color.rgb(128, 84, 154),
+                Color.rgb(23, 109, 130), Color.rgb(71, 85, 105),
+            ) else arrayOf(
                 Color.rgb(40, 44, 52), Color.rgb(224, 88, 88), Color.rgb(80, 190, 120),
                 Color.rgb(220, 180, 80), Color.rgb(90, 145, 230), Color.rgb(190, 110, 210),
                 Color.rgb(80, 190, 205), Color.rgb(225, 230, 235),
             )
-            val bright = arrayOf(
+            val bright = if (lightMode) arrayOf(
+                Color.rgb(98, 111, 128), Color.rgb(159, 36, 48), Color.rgb(27, 107, 59),
+                Color.rgb(116, 80, 0), Color.rgb(36, 81, 122), Color.rgb(112, 65, 126),
+                Color.rgb(21, 92, 105), Color.rgb(23, 33, 47),
+            ) else arrayOf(
                 Color.rgb(105, 110, 120), Color.rgb(255, 105, 105), Color.rgb(120, 235, 155),
                 Color.rgb(255, 220, 115), Color.rgb(125, 175, 255), Color.rgb(225, 145, 240),
                 Color.rgb(115, 225, 240), Color.WHITE,
@@ -168,7 +176,11 @@ internal class ConsoleLogAdapter(initialTextSizeSp: Float) : RecyclerView.Adapte
             textView.ellipsize = if (isWelcome) TextUtils.TruncateAt.END else null
             val defaultColor = ContextCompat.getColor(textView.context, item.tone.colorResource())
             if (!isWelcome) {
-                textView.text = renderAnsi(item.text, defaultColor)
+                val lightMode = (
+                    textView.resources.configuration.uiMode and
+                        android.content.res.Configuration.UI_MODE_NIGHT_MASK
+                    ) == android.content.res.Configuration.UI_MODE_NIGHT_NO
+                textView.text = renderAnsi(item.text, defaultColor, lightMode)
                 textView.setTextColor(defaultColor)
                 return
             }

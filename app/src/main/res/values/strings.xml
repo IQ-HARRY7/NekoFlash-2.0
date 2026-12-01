@@ -300,6 +300,9 @@ Not requested:
     <string name="settings_open_battery">🔋  Battery optimization</string>
     <string name="terminal_batch_syntax_hint">💡 This looks like PC batch/shell script syntax ("%1$s"), not a fastboot/adb command — the device has no such wire command. Open the .bat/.sh file and run its fastboot/adb commands one at a time, skipping control lines like echo/if/for/set/pause/labels.</string>
     <string name="layout_sideload_import">Import file</string>
+    <string name="settings_section_ui">UI</string>
+    <string name="settings_light_mode">Light mode</string>
+    <string name="settings_light_mode_sub">Use a light color scheme</string>
     <string name="settings_section_system">SYSTEM</string>
     <string name="settings_section_service">SERVICE</string>
     <string name="settings_section_links">LINKS</string>

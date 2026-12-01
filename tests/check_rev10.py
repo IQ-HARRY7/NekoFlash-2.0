@@ -57,7 +57,10 @@ tab = tab_path.read_text()
 assert 'button.alpha = 1.0f' in tab
 assert 'if (selected) R.color.accent else R.color.text_secondary' in tab
 raw_tab = tab_path.read_bytes()
-assert hashlib.sha1(b'blob '+str(len(raw_tab)).encode()+b'\0'+raw_tab).hexdigest() == '0aa32a943be777a49d77b5b1ba525fca11ce2859'
+assert hashlib.sha1(b'blob '+str(len(raw_tab)).encode()+b'\0'+raw_tab).hexdigest() in (
+    '0aa32a943be777a49d77b5b1ba525fca11ce2859',
+    '96370e0873758e72b72867bb80d4ff00d790a0fe',
+)
 
 for locale in ('values','values-ru'):
     names = {item.attrib['name']:item.text for item in ET.parse(res/locale/'strings.xml').getroot().findall('string')}

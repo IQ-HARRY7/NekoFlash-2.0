@@ -302,6 +302,9 @@
     <string name="settings_open_battery">🔋  Оптимизация батареи</string>
     <string name="terminal_batch_syntax_hint">💡 Это синтаксис ПК-батника/shell-скрипта («%1$s»), а не команда fastboot/adb — у устройства нет такой wire-команды. Откройте .bat/.sh файл и выполняйте fastboot/adb-команды из него по одной, без служебных строк echo/if/for/set/pause/label.</string>
     <string name="layout_sideload_import">Импорт файла</string>
+    <string name="settings_section_ui">ИНТЕРФЕЙС</string>
+    <string name="settings_light_mode">Светлая тема</string>
+    <string name="settings_light_mode_sub">Использовать светлую цветовую схему</string>
     <string name="settings_section_system">СИСТЕМА</string>
     <string name="settings_section_service">СЕРВИС</string>
     <string name="settings_section_links">ССЫЛКИ</string>

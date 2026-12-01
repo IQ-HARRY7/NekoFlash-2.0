@@ -68,6 +68,7 @@ internal class ConsoleDockController(
                     }
 
                     override fun onSlide(bottomSheet: View, slideOffset: Float) {
+                        applySheetMotion(slideOffset)
                         scheduleVisibleBodyHeightUpdate()
                     }
                 },
@@ -172,6 +173,12 @@ internal class ConsoleDockController(
         }
     }
 
+    private fun applySheetMotion(slideOffset: Float) {
+        val progress = slideOffset.coerceIn(0f, 1f)
+        body.alpha = 0.94f + progress * 0.06f
+        body.translationY = (1f - progress) * 6f * activity.resources.displayMetrics.density
+    }
+
     private fun compactPeekText(): String = lastPeekLine.ifBlank {
         activity.getString(R.string.console_peek_hint)
     }
@@ -187,6 +194,11 @@ internal class ConsoleDockController(
 
     private fun renderState(state: Int) {
         isExpanded = state != BottomSheetBehavior.STATE_COLLAPSED
+        when (state) {
+            BottomSheetBehavior.STATE_EXPANDED -> applySheetMotion(1f)
+            BottomSheetBehavior.STATE_HALF_EXPANDED -> applySheetMotion(HALF_EXPANDED_RATIO)
+            BottomSheetBehavior.STATE_COLLAPSED -> applySheetMotion(0f)
+        }
         toggle.text = activity.getString(
             if (isExpanded) R.string.layout_icon_down else R.string.layout_icon_up,
         )

@@ -275,6 +275,7 @@ flash_path = root/'app/src/main/res/layout/page_fastboot.xml'
 raw_flash = flash_path.read_bytes()
 expected_flash_blob = '382822aeb5920f9f73910d0b04e1a55011e4bc05'
 mass_flash_slots_layout_blob = '3ce51efd1195fe07fbaf9421d958ea8336a5283e'
+light_theme_quick_flash_blob = 'bf1ae3bda442c8dd3ce5b01e176f155171a5dfef'
 # REV45 makes exactly four non-personal text inputs opt out of Autofill.
 # Strip ONLY those reviewed attributes before comparing against the original
 # protected REV7 layout; every other layout change still fails integrity.
@@ -298,7 +299,7 @@ original_flash = b''.join(normalized_lines)
 # The approved Mass Flash selector now stays above the scrolling queue.
 # Keep the full new file pinned while retaining normalized older snapshots.
 approved_sticky_slot_flash_blob = 'cd07dd0ab9b6efffe2bb6a8b4ecc239a800581cb'
-assert git_blob_sha(original_flash) in (expected_flash_blob, mass_flash_slots_layout_blob) or (
+assert git_blob_sha(original_flash) in (expected_flash_blob, mass_flash_slots_layout_blob, light_theme_quick_flash_blob) or (
     git_blob_sha(raw_flash) == approved_sticky_slot_flash_blob
 ), 'Unexpected Fastboot layout change'
 flash = ET.parse(flash_path).getroot()

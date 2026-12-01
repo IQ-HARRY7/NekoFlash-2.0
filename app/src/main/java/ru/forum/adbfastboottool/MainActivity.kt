@@ -46,7 +46,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
-import androidx.core.graphics.toColorInt
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.core.view.isVisible
@@ -256,6 +255,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        AppTheme.applySaved(this)
         applySavedLanguage()
         super.onCreate(savedInstanceState)
         selectedFastbootSection = savedInstanceState?.getInt("fastboot_section", 0) ?: 0
@@ -1935,6 +1935,23 @@ class MainActivity : AppCompatActivity() {
 
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun String.toColorInt(): Int = when (uppercase(Locale.ROOT)) {
+        "#F3F6FA", "#D7DEE8" -> getColor(R.color.text_primary)
+        "#E9782B" -> getColor(R.color.accent)
+        "#AEB8C5", "#AAB6C5" -> getColor(R.color.text_secondary)
+        "#F2B766" -> getColor(R.color.log_warning)
+        "#121A24" -> getColor(R.color.bg_card)
+        "#69C779" -> getColor(R.color.log_success)
+        "#324052" -> getColor(R.color.stroke)
+        "#080D13" -> getColor(R.color.on_accent)
+        "#E06C75" -> getColor(R.color.log_error)
+        "#182330" -> getColor(R.color.bg_elevated)
+        "#758397" -> getColor(R.color.log_system)
+        "#E98B49" -> getColor(R.color.accent_soft)
+        "#6FB7D8" -> getColor(R.color.log_transport)
+        else -> android.graphics.Color.parseColor(this)
+    }
 
     /**
      * Распознаёт строки, скопированные целиком из .bat/.sh flash-скрипта, а не
@@ -3713,6 +3730,39 @@ class MainActivity : AppCompatActivity() {
         sysCard.addView(row(getString(R.string.settings_open_permissions)) { showPermissionsDialog() })
         sysCard.addView(row(getString(R.string.settings_open_battery)) { showBatteryOptimizationDialog() })
         container.addView(sysCard)
+
+        container.addView(sectionTitle(getString(R.string.settings_section_ui)))
+        val uiCard = card()
+        uiCard.addView(android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            minimumHeight = dp(72)
+            setPadding(dp(20), dp(12), dp(16), dp(12))
+            addView(android.widget.LinearLayout(this@MainActivity).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(android.widget.TextView(this@MainActivity).apply {
+                    text = getString(R.string.settings_light_mode)
+                    setTextColor("#F3F6FA".toColorInt())
+                    textSize = 16f
+                    typeface = android.graphics.Typeface.MONOSPACE
+                })
+                addView(android.widget.TextView(this@MainActivity).apply {
+                    text = getString(R.string.settings_light_mode_sub)
+                    setTextColor("#AEB8C5".toColorInt())
+                    textSize = 13f
+                    typeface = android.graphics.Typeface.MONOSPACE
+                })
+            })
+            addView(com.google.android.material.materialswitch.MaterialSwitch(this@MainActivity).apply {
+                isChecked = AppTheme.isLightModeEnabled(this@MainActivity)
+                contentDescription = getString(R.string.settings_light_mode)
+                setOnCheckedChangeListener { _, enabled ->
+                    AppTheme.setLightMode(this@MainActivity, enabled)
+                }
+            })
+        })
+        container.addView(uiCard)
 
         // ── Сервис ──
         container.addView(sectionTitle(getString(R.string.settings_section_service)))
