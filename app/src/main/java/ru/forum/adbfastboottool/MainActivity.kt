@@ -3755,6 +3755,7 @@ class MainActivity : AppCompatActivity() {
                 })
             })
             addView(com.google.android.material.materialswitch.MaterialSwitch(this@MainActivity).apply {
+                showText = false
                 isChecked = AppTheme.isLightModeEnabled(this@MainActivity)
                 contentDescription = getString(R.string.settings_light_mode)
                 setOnCheckedChangeListener { _, enabled ->
