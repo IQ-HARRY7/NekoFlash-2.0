@@ -3754,14 +3754,18 @@ class MainActivity : AppCompatActivity() {
                     typeface = android.graphics.Typeface.MONOSPACE
                 })
             })
-            addView(com.google.android.material.materialswitch.MaterialSwitch(this@MainActivity).apply {
+            val lightModeSwitch = com.google.android.material.materialswitch.MaterialSwitch(this@MainActivity).apply {
                 showText = false
                 isChecked = AppTheme.isLightModeEnabled(this@MainActivity)
                 contentDescription = getString(R.string.settings_light_mode)
                 setOnCheckedChangeListener { _, enabled ->
                     AppTheme.setLightMode(this@MainActivity, enabled)
                 }
-            })
+            }
+            addView(lightModeSwitch)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { lightModeSwitch.performClick() }
         })
         container.addView(uiCard)
 

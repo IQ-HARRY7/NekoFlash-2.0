@@ -1,6 +1,8 @@
 package ru.forum.adbfastboottool
 
+import android.app.UiModeManager
 import android.content.Context
+import android.os.Build
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.edit
 
@@ -13,11 +15,20 @@ internal object AppTheme {
             .getBoolean(PREF_LIGHT_MODE_ENABLED, false)
 
     fun applySaved(context: Context) {
-        val mode = if (isLightModeEnabled(context)) {
-            AppCompatDelegate.MODE_NIGHT_NO
-        } else {
-            AppCompatDelegate.MODE_NIGHT_YES
+        val light = isLightModeEnabled(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val uiModeManager = context.getSystemService(UiModeManager::class.java)
+            if (uiModeManager != null) {
+                uiModeManager.setApplicationNightMode(
+                    if (light) UiModeManager.MODE_NIGHT_NO else UiModeManager.MODE_NIGHT_YES
+                )
+                if (AppCompatDelegate.getDefaultNightMode() != AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM) {
+                    AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+                }
+                return
+            }
         }
+        val mode = if (light) AppCompatDelegate.MODE_NIGHT_NO else AppCompatDelegate.MODE_NIGHT_YES
         if (AppCompatDelegate.getDefaultNightMode() != mode) {
             AppCompatDelegate.setDefaultNightMode(mode)
         }
