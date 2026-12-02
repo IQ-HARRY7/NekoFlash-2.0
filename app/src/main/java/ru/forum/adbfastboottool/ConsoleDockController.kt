@@ -175,8 +175,9 @@ internal class ConsoleDockController(
 
     private fun applySheetMotion(slideOffset: Float) {
         val progress = slideOffset.coerceIn(0f, 1f)
-        body.alpha = 0.94f + progress * 0.06f
-        body.translationY = (1f - progress) * 6f * activity.resources.displayMetrics.density
+        val easedProgress = progress * progress * (3f - 2f * progress)
+        body.alpha = 0.92f + easedProgress * 0.08f
+        body.translationY = (1f - easedProgress) * 8f * activity.resources.displayMetrics.density
     }
 
     private fun compactPeekText(): String = lastPeekLine.ifBlank {
