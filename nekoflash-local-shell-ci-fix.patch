@@ -1,0 +1,143 @@
+diff --git a/app/src/main/java/ru/forum/adbfastboottool/LocalShell.kt b/app/src/main/java/ru/forum/adbfastboottool/LocalShell.kt
+--- a/app/src/main/java/ru/forum/adbfastboottool/LocalShell.kt
++++ b/app/src/main/java/ru/forum/adbfastboottool/LocalShell.kt
+@@ -377,13 +377,16 @@
+         require(args.isNotEmpty()) { "Usage: $shellName SCRIPT [arguments] (interactive shells are not supported by this one-command terminal)" }
+         val executable = shellExecutable
+         require(executable.isFile && executable.canExecute()) { "System shell is unavailable: ${executable.path}" }
+-        val shellPath = executable.canonicalPath
++        val shellPath = executable.absolutePath
+         val workingDirectory = directory.takeIf { it.isDirectory } ?: requireNotNull(home)
+         val homeDirectory = requireNotNull(home) { "Terminal HOME is unavailable" }
+         val binDirectory = File(homeDirectory, "bin")
+         check(binDirectory.isDirectory || binDirectory.mkdirs()) { "Cannot create terminal bin directory" }
+         val temporaryDirectory = File(homeDirectory, "tmp")
+         check(temporaryDirectory.isDirectory || temporaryDirectory.mkdirs()) { "Cannot create terminal temporary directory" }
++        val cwdStateFile = if (reportWorkingDirectory && args.size == 2 && args[0] == "-c") {
++            File.createTempFile("cwd-", ".state", temporaryDirectory)
++        } else null
+ 
+         fun writeExecutable(name: String, content: String) {
+             val file = File(binDirectory, name)
+@@ -439,7 +442,7 @@
+                 listOf("-c", buildString {
+                     append(args[1])
+                     append("\n__nekoflash_status=\$?\n")
+-                    append("printf '\\036NEKOFLASH_CWD:%s\\n' \"\$PWD\"\n")
++                    append("printf '%s' \"\$PWD\" > \"\$NEKOFLASH_CWD_FILE\"\n")
+                     append("exit \"\$__nekoflash_status\"")
+                 })
+             } else args
+@@ -453,6 +456,7 @@
+             env["OLDPWD"] = previousCwd?.absolutePath ?: workingDirectory.absolutePath
+             env["TMPDIR"] = temporaryDirectory.absolutePath
+             env["SHELL"] = shellPath
++            cwdStateFile?.let { env["NEKOFLASH_CWD_FILE"] = it.absolutePath }
+             bridge?.let {
+                 env["NEKOFLASH_FASTBOOT_PORT"] = it.port.toString()
+                 env["NEKOFLASH_FASTBOOT_TOKEN"] = it.authToken
+@@ -471,41 +475,40 @@
+                     process.inputStream.bufferedReader().useLines { sequence ->
+                         sequence.forEach { rawLine ->
+                             checkCancelled()
+-                            if (rawLine.startsWith(CWD_MARKER)) {
+-                                val nextDirectory = File(rawLine.removePrefix(CWD_MARKER))
+-                                if (nextDirectory.isDirectory) {
+-                                    previousCwd = cwd
+-                                    cwd = normalizeFile(nextDirectory)
++                            val rendered = rawLine.take(MAX_TEXT_PREVIEW_CHARS)
++                            var publish: String? = null
++                            synchronized(lines) {
++                                if (lines.size < MAX_OUTPUT_LINES && totalOutputChars + rendered.length <= MAX_TEXT_OUTPUT_CHARS) {
++                                    lines += rendered
++                                    totalOutputChars += rendered.length
++                                    publish = rendered
++                                } else if (!truncationPublished && lines.size < MAX_OUTPUT_LINES) {
++                                    val marker = "Output truncated after $MAX_OUTPUT_LINES lines / $MAX_TEXT_OUTPUT_CHARS characters"
++                                    lines += marker
++                                    totalOutputChars += marker.length
++                                    truncationPublished = true
++                                    publish = marker
+                                 }
+-                            } else {
+-                                val rendered = rawLine.take(MAX_TEXT_PREVIEW_CHARS)
+-                                var publish: String? = null
+-                                synchronized(lines) {
+-                                    if (lines.size < MAX_OUTPUT_LINES && totalOutputChars + rendered.length <= MAX_TEXT_OUTPUT_CHARS) {
+-                                        lines += rendered
+-                                        totalOutputChars += rendered.length
+-                                        publish = rendered
+-                                    } else if (!truncationPublished && lines.size < MAX_OUTPUT_LINES) {
+-                                        val marker = "Output truncated after $MAX_OUTPUT_LINES lines / $MAX_TEXT_OUTPUT_CHARS characters"
+-                                        lines += marker
+-                                        totalOutputChars += marker.length
+-                                        truncationPublished = true
+-                                        publish = marker
+-                                    }
+-                                }
+-                                publish?.let(onOutput)
+                             }
++                            publish?.let(onOutput)
+                         }
+                     }
+                 }
+                 val waiter = async(Dispatchers.IO) { process.waitFor() }
+                 val exitCode = waiter.await()
+                 reader.await()
++                val nextDirectory = cwdStateFile?.takeIf(File::isFile)?.readText()
++                    ?.takeIf(String::isNotEmpty)?.let(::File)?.takeIf(File::isDirectory)?.let(::normalizeFile)
++                if (nextDirectory != null && nextDirectory != cwd) {
++                    previousCwd = cwd
++                    cwd = nextDirectory
++                }
+                 exitCode to synchronized(lines) { lines.toList() }
+             } finally {
+                 if (process.isAlive) process.destroyForcibly()
+             }
+         } finally {
++            cwdStateFile?.delete()
+             bridge?.close()
+         }
+     }
+@@ -875,7 +878,6 @@
+         val COMMANDS = setOf("pwd", "ls", "cd", "find", "grep", "cp", "mv", "mkdir", "cat", "rm")
+         val STATEFUL_COMMANDS = setOf("cd", "clear")
+         val SHELL_COMMANDS = setOf("sh", "bash")
+-        const val CWD_MARKER = "\u001eNEKOFLASH_CWD:"
+         val HELP = listOf(
+             "Android host commands run through /system/bin/sh and the system PATH.",
+             "Examples: pwd, ls, cd, find, grep, cp, mv, mkdir, cat, rm, getprop.",
+diff --git a/tests/check_rev27.py b/tests/check_rev27.py
+--- a/tests/check_rev27.py
++++ b/tests/check_rev27.py
+@@ -80,7 +80,12 @@
+ assert 'private fun hasUnsupportedShellSyntax' in local_shell
+ assert 'listOf("-c", hostLine)' in local_shell, 'local commands must be evaluated by the system shell by default'
+ assert 'reportWorkingDirectory = true' in local_shell
+-assert 'CWD_MARKER' in local_shell
++assert 'cwdStateFile' in local_shell
++assert 'env["NEKOFLASH_CWD_FILE"] = it.absolutePath' in local_shell
++assert 'append("printf' in local_shell and 'NEKOFLASH_CWD_FILE' in local_shell
++assert 'if (nextDirectory != null && nextDirectory != cwd)' in local_shell
++assert 'val shellPath = executable.absolutePath' in local_shell
++assert 'CWD_MARKER' not in local_shell
+ routing_tests = (root/'app/src/test/java/ru/forum/adbfastboottool/TerminalCommandRoutingPolicyTest.kt').read_text()
+ assert 'Route.Local("bash $(ls)")' in routing_tests
+ assert 'resolve("local bash $(ls)", "fastboot", false)' in routing_tests
+diff --git a/tests/check_terminal_welcome.py b/tests/check_terminal_welcome.py
+--- a/tests/check_terminal_welcome.py
++++ b/tests/check_terminal_welcome.py
+@@ -34,7 +34,12 @@
+ assert '"/system/bin", "/system/xbin", "/system_ext/bin", "/vendor/bin"' in local_shell
+ assert 'listOf("-c", hostLine)' in local_shell
+ assert 'reportWorkingDirectory = true' in local_shell
+-assert 'CWD_MARKER' in local_shell
++assert 'cwdStateFile' in local_shell
++assert 'env["NEKOFLASH_CWD_FILE"] = it.absolutePath' in local_shell
++assert 'append("printf' in local_shell and 'NEKOFLASH_CWD_FILE' in local_shell
++assert 'if (nextDirectory != null && nextDirectory != cwd)' in local_shell
++assert 'val shellPath = executable.absolutePath' in local_shell
++assert 'CWD_MARKER' not in local_shell
+ assert 'writeExecutable("su"' not in local_shell and 'writeExecutable("run-as"' not in local_shell
+ assert 'fun submitLocalTerminalScriptCommand(' in vm
+ assert 'FastbootShellBridge' in vm

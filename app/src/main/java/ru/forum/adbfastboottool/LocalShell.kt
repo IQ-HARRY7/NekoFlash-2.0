@@ -377,13 +377,16 @@ internal class LocalShell(
         require(args.isNotEmpty()) { "Usage: $shellName SCRIPT [arguments] (interactive shells are not supported by this one-command terminal)" }
         val executable = shellExecutable
         require(executable.isFile && executable.canExecute()) { "System shell is unavailable: ${executable.path}" }
-        val shellPath = executable.canonicalPath
+        val shellPath = executable.absolutePath
         val workingDirectory = directory.takeIf { it.isDirectory } ?: requireNotNull(home)
         val homeDirectory = requireNotNull(home) { "Terminal HOME is unavailable" }
         val binDirectory = File(homeDirectory, "bin")
         check(binDirectory.isDirectory || binDirectory.mkdirs()) { "Cannot create terminal bin directory" }
         val temporaryDirectory = File(homeDirectory, "tmp")
         check(temporaryDirectory.isDirectory || temporaryDirectory.mkdirs()) { "Cannot create terminal temporary directory" }
+        val cwdStateFile = if (reportWorkingDirectory && args.size == 2 && args[0] == "-c") {
+            File.createTempFile("cwd-", ".state", temporaryDirectory)
+        } else null
 
         fun writeExecutable(name: String, content: String) {
             val file = File(binDirectory, name)
@@ -439,7 +442,7 @@ esac
                 listOf("-c", buildString {
                     append(args[1])
                     append("\n__nekoflash_status=\$?\n")
-                    append("printf '\\036NEKOFLASH_CWD:%s\\n' \"\$PWD\"\n")
+                    append("printf '%s' \"\$PWD\" > \"\$NEKOFLASH_CWD_FILE\"\n")
                     append("exit \"\$__nekoflash_status\"")
                 })
             } else args
@@ -453,6 +456,7 @@ esac
             env["OLDPWD"] = previousCwd?.absolutePath ?: workingDirectory.absolutePath
             env["TMPDIR"] = temporaryDirectory.absolutePath
             env["SHELL"] = shellPath
+            cwdStateFile?.let { env["NEKOFLASH_CWD_FILE"] = it.absolutePath }
             bridge?.let {
                 env["NEKOFLASH_FASTBOOT_PORT"] = it.port.toString()
                 env["NEKOFLASH_FASTBOOT_TOKEN"] = it.authToken
@@ -471,41 +475,40 @@ esac
                     process.inputStream.bufferedReader().useLines { sequence ->
                         sequence.forEach { rawLine ->
                             checkCancelled()
-                            if (rawLine.startsWith(CWD_MARKER)) {
-                                val nextDirectory = File(rawLine.removePrefix(CWD_MARKER))
-                                if (nextDirectory.isDirectory) {
-                                    previousCwd = cwd
-                                    cwd = normalizeFile(nextDirectory)
+                            val rendered = rawLine.take(MAX_TEXT_PREVIEW_CHARS)
+                            var publish: String? = null
+                            synchronized(lines) {
+                                if (lines.size < MAX_OUTPUT_LINES && totalOutputChars + rendered.length <= MAX_TEXT_OUTPUT_CHARS) {
+                                    lines += rendered
+                                    totalOutputChars += rendered.length
+                                    publish = rendered
+                                } else if (!truncationPublished && lines.size < MAX_OUTPUT_LINES) {
+                                    val marker = "Output truncated after $MAX_OUTPUT_LINES lines / $MAX_TEXT_OUTPUT_CHARS characters"
+                                    lines += marker
+                                    totalOutputChars += marker.length
+                                    truncationPublished = true
+                                    publish = marker
                                 }
-                            } else {
-                                val rendered = rawLine.take(MAX_TEXT_PREVIEW_CHARS)
-                                var publish: String? = null
-                                synchronized(lines) {
-                                    if (lines.size < MAX_OUTPUT_LINES && totalOutputChars + rendered.length <= MAX_TEXT_OUTPUT_CHARS) {
-                                        lines += rendered
-                                        totalOutputChars += rendered.length
-                                        publish = rendered
-                                    } else if (!truncationPublished && lines.size < MAX_OUTPUT_LINES) {
-                                        val marker = "Output truncated after $MAX_OUTPUT_LINES lines / $MAX_TEXT_OUTPUT_CHARS characters"
-                                        lines += marker
-                                        totalOutputChars += marker.length
-                                        truncationPublished = true
-                                        publish = marker
-                                    }
-                                }
-                                publish?.let(onOutput)
                             }
+                            publish?.let(onOutput)
                         }
                     }
                 }
                 val waiter = async(Dispatchers.IO) { process.waitFor() }
                 val exitCode = waiter.await()
                 reader.await()
+                val nextDirectory = cwdStateFile?.takeIf(File::isFile)?.readText()
+                    ?.takeIf(String::isNotEmpty)?.let(::File)?.takeIf(File::isDirectory)?.let(::normalizeFile)
+                if (nextDirectory != null && nextDirectory != cwd) {
+                    previousCwd = cwd
+                    cwd = nextDirectory
+                }
                 exitCode to synchronized(lines) { lines.toList() }
             } finally {
                 if (process.isAlive) process.destroyForcibly()
             }
         } finally {
+            cwdStateFile?.delete()
             bridge?.close()
         }
     }
@@ -875,7 +878,6 @@ esac
         val COMMANDS = setOf("pwd", "ls", "cd", "find", "grep", "cp", "mv", "mkdir", "cat", "rm")
         val STATEFUL_COMMANDS = setOf("cd", "clear")
         val SHELL_COMMANDS = setOf("sh", "bash")
-        const val CWD_MARKER = "\u001eNEKOFLASH_CWD:"
         val HELP = listOf(
             "Android host commands run through /system/bin/sh and the system PATH.",
             "Examples: pwd, ls, cd, find, grep, cp, mv, mkdir, cat, rm, getprop.",

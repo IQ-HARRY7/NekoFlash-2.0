@@ -80,7 +80,12 @@ local_shell = (java/'LocalShell.kt').read_text()
 assert 'private fun hasUnsupportedShellSyntax' in local_shell
 assert 'listOf("-c", hostLine)' in local_shell, 'local commands must be evaluated by the system shell by default'
 assert 'reportWorkingDirectory = true' in local_shell
-assert 'CWD_MARKER' in local_shell
+assert 'cwdStateFile' in local_shell
+assert 'env["NEKOFLASH_CWD_FILE"] = it.absolutePath' in local_shell
+assert 'append("printf' in local_shell and 'NEKOFLASH_CWD_FILE' in local_shell
+assert 'if (nextDirectory != null && nextDirectory != cwd)' in local_shell
+assert 'val shellPath = executable.absolutePath' in local_shell
+assert 'CWD_MARKER' not in local_shell
 routing_tests = (root/'app/src/test/java/ru/forum/adbfastboottool/TerminalCommandRoutingPolicyTest.kt').read_text()
 assert 'Route.Local("bash $(ls)")' in routing_tests
 assert 'resolve("local bash $(ls)", "fastboot", false)' in routing_tests
