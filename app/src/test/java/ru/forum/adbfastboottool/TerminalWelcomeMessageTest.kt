@@ -13,18 +13,18 @@ class TerminalWelcomeMessageTest {
         hostLabel = "HOST", host = "Android 16 · API 36",
         abiLabel = "ABI", abi = "arm64-v8a",
         workspaceLabel = "HOME", workspace = "Private HOME + public shared link",
-        deviceBinaryLabel = "SYSTEM SHELL", deviceBinaryStatus = "ENABLED · SAVED",
+        shellLabel = "SYSTEM SHELL", shellStatus = "ENABLED · DEFAULT",
         timeLabel = "TIME", time = "21:56",
         dateLabel = "DATE", date = "22 Nov 2026",
         commandSource = "COMMAND ROUTING",
-        hostRoute = "HOST = ls · cd · pwd · clear",
+        hostRoute = "HOST = Android /system/bin/sh",
         adbRoute = "ADB = adb shell <command>",
         fastbootRoute = "FASTBOOT = fastboot <command>",
         localAlias = "local <command> = force host routing",
-        mixedFastboot = "FASTBOOT chain = shell bridge (confirmation)",
-        systemShell = "Scripts require opt-in and confirmation",
-        enableCommand = "export NEKO_USE_DEVICE_BINARIES=1",
-        disableCommand = "export NEKO_USE_DEVICE_BINARIES=0",
+        mixedFastboot = "FASTBOOT chain = authenticated bridge",
+        systemShell = "Commands run with the app UID",
+        shellExecutable = "SHELL = /system/bin/sh",
+        shellPath = "PATH = Android system directories",
         accessLabel = "ACCESS", access = "App UID; not root",
         help = "QUICK HELP", helpHint = "For syntax and examples, execute:",
         transport = "Interactive ADB shell stays on device; local forces host",
@@ -32,7 +32,7 @@ class TerminalWelcomeMessageTest {
 
     @Test fun everyWelcomeRowFitsTheFixedTerminalWidth() {
         val lines = TerminalWelcomeMessage.layout(details())
-        assertTrue(lines.isNotEmpty())
+        assertEquals(32, lines.size)
         assertTrue(lines.all { TerminalWelcomeMessage.displayWidth(it) == 48 })
     }
 
@@ -40,13 +40,19 @@ class TerminalWelcomeMessageTest {
         val lines = TerminalWelcomeMessage.layout(details())
         assertTrue(lines[1].contains("Welcome to NekoFlash-2.0"))
         assertTrue(lines.any { it.contains("help") })
-        assertTrue(lines.any { it.contains("HOST = ls") })
+        assertTrue(lines.any { it.contains("HOST = Android /system/bin/sh") })
         assertTrue(lines.any { it.contains("ADB = adb shell") })
         assertTrue(lines.any { it.contains("FASTBOOT = fastboot") })
-        assertTrue(lines.any { it.contains("shell bridge") })
-        assertTrue(lines.any { it.contains("NEKO_USE_DEVICE_BINARIES=1") })
-        assertTrue(lines.any { it.contains("NEKO_USE_DEVICE_BINARIES=0") })
-        assertTrue(lines.any { it.contains("SYSTEM SHELL") && it.contains("ENABLED") })
+        assertTrue(lines.any { it.contains("authenticated bridge") })
+        assertTrue(lines.any { it.contains("Android 16 · API 36") })
+        assertTrue(lines.any { it.contains("arm64-v8a") })
+        assertTrue(lines.any { it.contains("Private HOME + public shared link") })
+        assertTrue(lines.any { it.contains("TIME = 21:56") })
+        assertTrue(lines.any { it.contains("DATE = 22 Nov 2026") })
+        assertTrue(lines.any { it.contains("SYSTEM SHELL") && it.contains("ENABLED · DEFAULT") })
+        assertTrue(lines.any { it.contains("/system/bin/sh") })
+        assertTrue(lines.any { it.contains("Android system directories") })
+        assertFalse(lines.any { it.contains("export") || it.contains("NEKO_USE_DEVICE_BINARIES") })
         assertFalse(lines.any { it.contains("local ls") || it.contains("local cat") || it.contains("local grep") })
     }
 

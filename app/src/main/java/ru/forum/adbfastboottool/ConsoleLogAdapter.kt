@@ -1,11 +1,11 @@
 package ru.forum.adbfastboottool
 
 import android.graphics.Color
+import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.style.StyleSpan
 import android.graphics.Typeface
 import android.view.LayoutInflater
-import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
@@ -210,11 +210,9 @@ internal class ConsoleLogAdapter(initialTextSizeSp: Float) : RecyclerView.Adapte
                     val bodyColor = when {
                         value.contains("Welcome to NekoFlash-2.0") -> R.color.terminal_welcome_title
                         value.contains("HOST + DEVICE TERMINAL") || value.contains("ХОСТ + УСТРОЙСТВО") -> R.color.terminal_welcome_cyan
-                        value.startsWith("export NEKO_USE_DEVICE_BINARIES=1") -> R.color.terminal_welcome_enabled
-                        value.startsWith("export NEKO_USE_DEVICE_BINARIES=0") -> R.color.terminal_welcome_reset
                         value.startsWith("💡") || value == "help" -> R.color.terminal_welcome_help
                         value.startsWith("🟢") || value.startsWith("↗") -> R.color.terminal_welcome_enabled
-                        value.startsWith("🔴") || value.startsWith("  export NEKO_USE_DEVICE_BINARIES=0") -> R.color.terminal_welcome_reset
+                        value.startsWith("🔴") -> R.color.terminal_welcome_reset
                         value.startsWith("↩") || value.startsWith("🔗") -> R.color.terminal_welcome_source
                         value.startsWith("📱") || value.startsWith("🧩") || value.startsWith("📁") ||
                             value.startsWith("🕒") || value.startsWith("📅") || value.startsWith("⌂") ||
