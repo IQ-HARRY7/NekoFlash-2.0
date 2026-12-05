@@ -569,6 +569,10 @@ class TerminalAndImportAndroidTest {
                 waitUi(scenario, "expanded landscape terminal") {
                     expanded(it) && it.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
                 }
+                waitUi(scenario, "landscape terminal aligned below USB header") { activity ->
+                    activity.findViewById<View>(R.id.consolePanel).top ==
+                        activity.findViewById<View>(R.id.usbHeader).bottom
+                }
                 // API34 can report LANDSCAPE and STATE_EXPANDED before its
                 // final system-bar/IME inset frame. Preserve the strict full
                 // visibility assertion, but wait for the final viewport.

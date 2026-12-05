@@ -1,0 +1,27 @@
+diff --git a/app/src/androidTest/java/ru/forum/adbfastboottool/TerminalAndImportAndroidTest.kt b/app/src/androidTest/java/ru/forum/adbfastboottool/TerminalAndImportAndroidTest.kt
+index 9f794e9..e17cb7b 100644
+--- a/app/src/androidTest/java/ru/forum/adbfastboottool/TerminalAndImportAndroidTest.kt
++++ b/app/src/androidTest/java/ru/forum/adbfastboottool/TerminalAndImportAndroidTest.kt
+@@ -569,6 +569,10 @@ class TerminalAndImportAndroidTest {
+                 waitUi(scenario, "expanded landscape terminal") {
+                     expanded(it) && it.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                 }
++                waitUi(scenario, "landscape terminal aligned below USB header") { activity ->
++                    activity.findViewById<View>(R.id.consolePanel).top ==
++                        activity.findViewById<View>(R.id.usbHeader).bottom
++                }
+                 // API34 can report LANDSCAPE and STATE_EXPANDED before its
+                 // final system-bar/IME inset frame. Preserve the strict full
+                 // visibility assertion, but wait for the final viewport.
+diff --git a/app/src/main/java/ru/forum/adbfastboottool/ConsoleDockController.kt b/app/src/main/java/ru/forum/adbfastboottool/ConsoleDockController.kt
+index 84900d1..bcad305 100644
+--- a/app/src/main/java/ru/forum/adbfastboottool/ConsoleDockController.kt
++++ b/app/src/main/java/ru/forum/adbfastboottool/ConsoleDockController.kt
+@@ -88,6 +88,7 @@ internal class ConsoleDockController(
+             val headerHeight = activity.findViewById<View>(R.id.usbHeader).height
+             if (headerHeight > 0 && behavior.expandedOffset != headerHeight) {
+                 behavior.expandedOffset = headerHeight
++                panel.requestLayout()
+             }
+             scheduleVisibleBodyHeightUpdate()
+         }
