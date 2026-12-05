@@ -85,6 +85,12 @@ assert 'env["NEKOFLASH_CWD_FILE"] = it.absolutePath' in local_shell
 assert 'append("printf' in local_shell and 'NEKOFLASH_CWD_FILE' in local_shell
 assert 'if (nextDirectory != null && nextDirectory != cwd)' in local_shell
 assert 'val shellPath = executable.absolutePath' in local_shell
+assert 'if (explicitLocal && !requiresSystemShellEvaluation(hostLine))' in local_shell
+assert 'if (name != null && name in COMMANDS)' in local_shell
+assert 'line = if (explicitLocal) "local $command" else command' in vm
+assert 'onShellOutput = { line -> logLocalTerminal("[Local] $line") }' in vm
+assert 'output.lines.isEmpty() -> logLocalTerminal("[Local] ${localShell.prompt(output.directory)}")' in vm
+assert 'output.lines.forEach { logLocalTerminal("[Local] $it") }' in vm
 assert 'CWD_MARKER' not in local_shell
 routing_tests = (root/'app/src/test/java/ru/forum/adbfastboottool/TerminalCommandRoutingPolicyTest.kt').read_text()
 assert 'Route.Local("bash $(ls)")' in routing_tests

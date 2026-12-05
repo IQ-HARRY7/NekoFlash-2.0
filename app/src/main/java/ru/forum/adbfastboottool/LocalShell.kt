@@ -184,12 +184,39 @@ internal class LocalShell(
                 cwd = activeHome
             }
 
-            val hostLine = line.trim().let { raw ->
-                if (raw == "local") "" else if (raw.startsWith("local") && raw.getOrNull(5)?.isWhitespace() == true) {
-                    raw.substring(5).trimStart()
-                } else raw
-            }
+            val rawLine = line.trim()
+            val explicitLocal = rawLine == "local" ||
+                (rawLine.startsWith("local") && rawLine.getOrNull(5)?.isWhitespace() == true)
+            val hostLine = if (explicitLocal) rawLine.removePrefix("local").trimStart() else rawLine
             if (hostLine.isEmpty()) return@withContext Output(cwd, HELP)
+
+            if (explicitLocal && !requiresSystemShellEvaluation(hostLine)) {
+                val tokens = tokenize(hostLine)
+                val name = tokens.firstOrNull()?.value
+                if (name != null && name in COMMANDS) {
+                    val result = executeCommand(
+                        name = name,
+                        args = tokens.drop(1),
+                        input = null,
+                        root = activeHome,
+                        directory = cwd ?: activeHome,
+                        cancellation = cancellation,
+                        checkCancelled = checkCancelled,
+                        onCopyProgress = onCopyProgress,
+                        confirmOverwrite = confirmOverwrite,
+                        confirmDelete = confirmDelete,
+                        fastbootCommand = fastbootCommand,
+                        onShellOutput = onShellOutput,
+                        onCommitted = {},
+                    )
+                    return@withContext Output(
+                        directory = cwd ?: activeHome,
+                        lines = result.lines,
+                        clearTerminal = result.clearTerminal,
+                        exitCode = result.exitCode,
+                    )
+                }
+            }
 
             val command = runSystemShell(
                 shellName = "sh",

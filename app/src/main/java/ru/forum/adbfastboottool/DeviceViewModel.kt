@@ -1691,18 +1691,22 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         launchLocalTerminalCommand(localTerminalScope) { cancellation ->
             logLocalTerminal("${localShell.prompt()} $raw")
             try {
+                val explicitLocal = raw.trimStart().let {
+                    it == "local" || (it.startsWith("local") && it.getOrNull(5)?.isWhitespace() == true)
+                }
                 val output = localShell.execute(
-                    line = command,
+                    line = if (explicitLocal) "local $command" else command,
                     workspace = { workspace },
                     cancellation = cancellation,
                     confirmOverwrite = ::requestLocalOverwrite,
                     confirmDelete = ::requestLocalDelete,
-                    onShellOutput = ::appendLocalTerminalOutput,
+                    onShellOutput = { line -> logLocalTerminal("[Local] $line") },
                 )
                 when {
                     output == null -> appendLocalTerminalOutput(text(R.string.local_terminal_workspace_unavailable))
                     output.streamedOutput -> Unit
-                    else -> output.lines.forEach(::appendLocalTerminalOutput)
+                    output.lines.isEmpty() -> logLocalTerminal("[Local] ${localShell.prompt(output.directory)}")
+                    else -> output.lines.forEach { logLocalTerminal("[Local] $it") }
                 }
             } catch (cancelled: CancellationException) {
                 appendLocalTerminalOutput("^C")

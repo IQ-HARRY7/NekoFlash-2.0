@@ -113,6 +113,22 @@ class LocalShellTest {
         assertEquals(listOf("SCRIPT_OK:${home.absolutePath}:argument"), output)
     }
 
+    @Test fun explicitLocalFilesystemCommandsKeepManagedWorkspaceState() = withWorkspace { home ->
+        val folder = File(home, "workspace").apply { mkdir() }
+        val source = File(home, "source.img").apply { writeText("fixture") }
+        val copy = File(folder, "copy.img")
+        val shell = newShell(home)
+
+        assertEquals(0, home.runCommand(shell, "local cd workspace").exitCode)
+        assertEquals(folder.canonicalFile, shell.workingDirectory?.canonicalFile)
+
+        val pwd = home.runCommand(shell, "local pwd")
+        assertEquals(listOf(folder.path), pwd.lines)
+
+        assertEquals(0, home.runCommand(shell, "local cp ../source.img copy.img").exitCode)
+        assertEquals("fixture", copy.readText())
+    }
+
     @Test fun explicitLocalPrefixExecutesOnTheHostAndIsNotRequiredByDefault() = withWorkspace { home ->
         val shell = newShell(home)
         val output = mutableListOf<String>()
