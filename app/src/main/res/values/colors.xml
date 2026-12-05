@@ -43,4 +43,17 @@
     <color name="terminal_welcome_help">#C4A8EB</color>
     <color name="terminal_welcome_note">#D5C19A</color>
     <color name="terminal_welcome_text">#C4CFDC</color>
+
+    <color name="welcome_text_primary">#F3F6FA</color>
+    <color name="welcome_text_secondary">#AEB8C5</color>
+    <color name="error_action_background">#32171A</color>
+    <color name="accent_action_stroke">#806A4428</color>
+    <color name="recovery_action_background">#263A20</color>
+    <color name="recovery_action_stroke">#4E7A43</color>
+    <color name="manual_target_background">#2A2115</color>
+    <color name="manual_target_stroke">#6C522C</color>
+    <color name="manual_target_text">#F2C98B</color>
+    <color name="reboot_mode_background">#2A1C10</color>
+    <color name="reboot_mode_stroke">#5A3A1E</color>
+    <color name="reboot_mode_text">#F97316</color>
 </resources>

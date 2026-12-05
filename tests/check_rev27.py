@@ -68,22 +68,30 @@ assert 'Route.Adb -> handleAdbTerminalCommand(route.command)' in command_input
 assert 'Route.Fastboot -> handleFastbootTerminalCommand(route.command)' in command_input
 assert 'Route.FastbootShell -> runLocalTerminal(raw, route.command)' in command_input
 assert 'if (explicitLocal)' in routing and 'localCommand ?: clean.removePrefix("local").trimStart()' in routing
-assert 'if (implicitLocalCommand != null) return Route.Local(implicitLocalCommand)' in routing
 assert 'if (explicitAdb) {' in routing and 'Route.Adb(explicitCommand)' in routing
 assert 'Route.InteractiveAdb(clean, "adb", explicitCommand)' in routing
 assert 'INTERACTIVE_ADB_COMMANDS' in routing
 assert 'if (explicitFastboot)' in routing and 'Route.FastbootShell("sh -c ${quoteForShellArgument(clean)}")' in routing
 assert 'if (explicitHostShell) return Route.Local(clean)' in routing, 'sh/bash must never inherit a selected ADB/Fastboot tab'
 assert 'if (interactiveAdbShellActive)' in routing
-assert 'currentContext == "adb" && firstCommand in adbDeviceDiagnostics' in routing, 'ADB diagnostics must not be injected into an interactive shell'
+assert 'return Route.Local(clean)' in routing, 'Android host binaries must be the default outside an interactive ADB shell'
+assert 'implicitLocalCommand' not in routing and 'adbDeviceDiagnostics' not in routing
 local_shell = (java/'LocalShell.kt').read_text()
 assert 'private fun hasUnsupportedShellSyntax' in local_shell
-assert 'if (extractShellInvocation(line) != null) return null' in local_shell
-assert 'if (extractShellInvocation(line) != null) return true' in local_shell
-assert 'val shellArgs = if (requiresSystemShellEvaluation(shellInvocation.command)) {' in local_shell
-assert 'listOf("-c", shellInvocation.command)' in local_shell, 'shell operators and command substitution must preserve the original command text'
-assert 'tokenize(shellInvocation.command).drop(1).map { it.value }' in local_shell, 'plain script paths and arguments must be passed directly to the configured shell'
-assert "character == '$' || character == '`' -> return true" in local_shell, 'quoted shell expansions must retain shell evaluation'
+assert 'listOf("-c", hostLine)' in local_shell, 'local commands must be evaluated by the system shell by default'
+assert 'reportWorkingDirectory = true' in local_shell
+assert 'cwdStateFile' in local_shell
+assert 'env["NEKOFLASH_CWD_FILE"] = it.absolutePath' in local_shell
+assert 'append("printf' in local_shell and 'NEKOFLASH_CWD_FILE' in local_shell
+assert 'if (nextDirectory != null && nextDirectory != cwd)' in local_shell
+assert 'val shellPath = executable.absolutePath' in local_shell
+assert 'if (explicitLocal && !requiresSystemShellEvaluation(hostLine))' in local_shell
+assert 'if (name != null && name in COMMANDS)' in local_shell
+assert 'line = if (explicitLocal) "local $command" else command' in vm
+assert 'onShellOutput = { line -> logLocalTerminal("[Local] $line") }' in vm
+assert 'output.lines.isEmpty() -> logLocalTerminal("[Local] ${localShell.prompt(output.directory)}")' in vm
+assert 'output.lines.forEach { logLocalTerminal("[Local] $it") }' in vm
+assert 'CWD_MARKER' not in local_shell
 routing_tests = (root/'app/src/test/java/ru/forum/adbfastboottool/TerminalCommandRoutingPolicyTest.kt').read_text()
 assert 'Route.Local("bash $(ls)")' in routing_tests
 assert 'resolve("local bash $(ls)", "fastboot", false)' in routing_tests
@@ -96,7 +104,14 @@ assert 'ansiControlSequence.replace(it, "")' in transcript and 'lines.joinToStri
 assert 'setTextIsSelectable(true)' in copy_ui
 assert 'terminal_transcript_select_hint' in copy_ui and 'setView(content)' in copy_ui
 assert 'showSelectableTerminalTranscript()' in main and 'setOnLongClickListener' in main
-assert 'System shell is off by default' in (java/'LocalShell.kt').read_text()
+assert 'private val shellExecutable: File = File("/system/bin/sh")' in local_shell
+assert 'ProcessBuilder(command)' in local_shell
+assert 'env["PATH"] = paths.joinToString(":")' in local_shell
+assert 'NEKO_USE_DEVICE_BINARIES' not in local_shell
+assert 'device_binaries_enabled' not in vm
+assert 'TerminalWelcomeMessage.build(application)' in vm
+assert 'private val transcript = TerminalTranscript().apply {' in vm
+assert 'initialLines = emptyList<String>()' in vm
 usb_cancel = main.split('private fun requestOperationCancelFromUi()', 1)[1].split('private fun ', 1)[0]
 assert 'viewModel.cancelActiveOperation()' in usb_cancel and 'cancelLocalTerminalCommand' not in usb_cancel
 

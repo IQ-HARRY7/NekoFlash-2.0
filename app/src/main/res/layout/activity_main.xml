@@ -240,7 +240,7 @@
                     android:textColor="@color/text_primary"
                     android:textSize="14sp"
                     android:visibility="gone"
-                    app:backgroundTint="#32171A"
+                    app:backgroundTint="@color/error_action_background"
                     app:cornerRadius="10dp" />
 
                 <com.google.android.material.button.MaterialButton
@@ -611,7 +611,7 @@
                     android:textColor="@color/log_error"
                     android:textSize="13sp"
                     android:textStyle="bold"
-                    app:backgroundTint="#32171A"
+                    app:backgroundTint="@color/error_action_background"
                     app:cornerRadius="12dp"
                     app:strokeColor="@color/log_error"
                     app:strokeWidth="1dp" />
@@ -664,7 +664,7 @@
                     app:iconPadding="0dp"
                     app:iconSize="21dp"
                     app:iconTint="@color/accent"
-                    app:strokeColor="#806A4428"
+                    app:strokeColor="@color/accent_action_stroke"
                     app:strokeWidth="1dp" />
             </LinearLayout>
 

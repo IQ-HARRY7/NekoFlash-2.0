@@ -52,19 +52,19 @@ class TerminalTranscriptTest {
         assertEquals(listOf("same", "same"), lines.takeLast(2))
         transcript.clear(); assertTrue(transcript.snapshot().isEmpty())
     }
-    @Test fun localTerminalOutputUsesSemanticTones() {
-        assertEquals(CompactLogRenderPolicy.Tone.COMMAND,
-            CompactLogRenderPolicy.format("> [Local] ~/ROM $ ls").tone)
-        assertEquals(CompactLogRenderPolicy.Tone.LOCAL_OUTPUT,
-            CompactLogRenderPolicy.format("> [Local] │ boot.img").tone)
-        assertEquals(CompactLogRenderPolicy.Tone.SUCCESS,
-            CompactLogRenderPolicy.format("> [Local] ✓ Completed in 61 ms.").tone)
-        assertEquals(CompactLogRenderPolicy.Tone.WARNING,
-            CompactLogRenderPolicy.format("> [Local] ! Cancelled after 2 s.").tone)
-        assertEquals(CompactLogRenderPolicy.Tone.ERROR,
-            CompactLogRenderPolicy.format("> [Local] ✕ Error: permission denied").tone)
-        assertEquals(CompactLogRenderPolicy.Tone.SYSTEM,
-            CompactLogRenderPolicy.format("> [Local] ◇ ~/ROM").tone)
+    @Test fun localTerminalUsesNormalShellPromptAndOutputLines() {
+        assertEquals(
+            CompactLogRenderPolicy.Tone.COMMAND,
+            CompactLogRenderPolicy.format("> ~/ROM $ ls").tone,
+        )
+        assertEquals(
+            CompactLogRenderPolicy.Tone.INFO,
+            CompactLogRenderPolicy.format("boot.img").tone,
+        )
+        assertEquals(
+            CompactLogRenderPolicy.Tone.ERROR,
+            CompactLogRenderPolicy.format("❌ permission denied").tone,
+        )
     }
 
     @Test fun taskCategoriesUseDistinctOutputTones() {

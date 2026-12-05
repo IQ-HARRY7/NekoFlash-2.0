@@ -90,26 +90,23 @@
     <string name="terminal_welcome_workspace_label">ПАПКА</string>
     <string name="terminal_welcome_workspace_value">Private HOME · Download/NekoFlash (доступ ко всем файлам)</string>
     <string name="terminal_welcome_binary_label">СИСТЕМНАЯ ОБОЛОЧКА</string>
-    <string name="terminal_welcome_binary_enabled">ВКЛЮЧЕНО · СОХРАНЕНО</string>
-    <string name="terminal_welcome_binary_disabled">ВЫКЛЮЧЕНО · СОХРАНЕНО</string>
+    <string name="terminal_welcome_binary_enabled">ВКЛЮЧЕНО · ПО УМОЛЧАНИЮ</string>
     <string name="terminal_welcome_time_label">ВРЕМЯ</string>
     <string name="terminal_welcome_date_label">ДАТА</string>
     <string name="terminal_welcome_command_source">МАРШРУТ КОМАНД</string>
-    <string name="terminal_welcome_host_route">ХОСТ = ls · cd · pwd · clear</string>
+    <string name="terminal_welcome_host_route">ХОСТ = Android /system/bin/sh</string>
     <string name="terminal_welcome_adb_route">ADB = adb shell &lt;команда&gt;</string>
     <string name="terminal_welcome_fastboot_route">FASTBOOT = fastboot &lt;команда&gt;</string>
     <string name="terminal_welcome_local_alias">local &lt;команда&gt; = выбрать хост</string>
-    <string name="terminal_welcome_mixed_fastboot">FASTBOOT chain = shell bridge (подтверждение)</string>
-    <string name="terminal_welcome_system_shell">Для скриптов нужны разрешение и подтверждение</string>
-    <string name="terminal_welcome_enable_command">export NEKO_USE_DEVICE_BINARIES=1</string>
-    <string name="terminal_welcome_disable_command">export NEKO_USE_DEVICE_BINARIES=0</string>
+    <string name="terminal_welcome_mixed_fastboot">FASTBOOT chain = защищённый USB-мост</string>
+    <string name="terminal_welcome_system_shell">Команды выполняются с UID приложения NekoFlash</string>
+    <string name="terminal_welcome_shell_executable">SHELL = /system/bin/sh</string>
+    <string name="terminal_welcome_shell_path">PATH = системные каталоги Android</string>
+    <string name="terminal_welcome_access_label">ДОСТУП</string>
+    <string name="terminal_welcome_access_value">UID приложения · без root</string>
     <string name="terminal_welcome_help">КРАТКАЯ СПРАВКА</string>
     <string name="terminal_welcome_help_hint">Синтаксис и примеры:</string>
     <string name="terminal_welcome_transport">ADB shell = устройство; local = хост</string>
-    <string name="terminal_welcome_access_label">ДОСТУП</string>
-    <string name="terminal_welcome_access_value">UID приложения · без root</string>
-    <string name="system_terminal_ready">Локальный терминал NekoFlash</string>
-    <string name="security_full_terminal_active">Команды ADB и Fastboot продолжают использовать существующие обработчики.</string>
     <string name="terminal_zoom_out_symbol">−</string>
     <string name="terminal_zoom_in_symbol">+</string>
     <string name="terminal_text_size_value">%1$dsp</string>
@@ -117,8 +114,6 @@
     <string name="terminal_zoom_in">Увеличить размер текста терминала</string>
     <string name="terminal_zoom_out">Уменьшить размер текста терминала</string>
     <string name="terminal_copy_short">COPY</string>
-    <string name="terminal_shell_confirm_title">Запустить локальный shell-скрипт?</string>
-    <string name="terminal_shell_confirm_message">Скрипт выполняется от UID приложения NekoFlash, не от root и не как настольный shell. Он может запускать доступные Android-команды и изменять файлы, доступные приложению. Fastboot shim передаёт поддерживаемые команды текущему USB-устройству. Запускайте только доверенные скрипты. PATH-заглушки блокируют обычные имена su/run-as; абсолютные пути могут обойти эту защиту. Android может запрещать запуск файлов непосредственно из общего хранилища, но sh script.sh может читать такой скрипт.</string>
     <string name="terminal_script_confirm_title">Подтвердите операцию Fastboot из скрипта</string>
     <string name="terminal_script_confirm_continue">ПРОДОЛЖИТЬ</string>
     <string name="terminal_delete_title">Удалить файл?</string>
@@ -248,23 +243,12 @@
     <string name="local_terminal_running">Выполняется локальная команда…</string>
     <string name="local_terminal_interactive_adb_hint">ADB Shell · ввод отправляется на подключённое устройство</string>
     <string name="local_terminal_copy_progress">Скопировано %1$s из %2$s</string>
-    <string name="local_terminal_invalid_syntax">В локальной команде осталась незакрытая кавычка или обратная косая черта в конце.</string>
     <string-array name="local_terminal_help">
-        <item>Команды хоста: help, echo, pwd, ls, cd, find, cat, grep, cp, mv, mkdir, rm и clear.</item>
-        <item>~ указывает на Download/NekoFlash. Пути с пробелами заключайте в кавычки.</item>
-        <item>pwd</item>
-        <item>ls</item>
-        <item>cd &quot;Мои образы&quot;</item>
-        <item>find . -name \'*.img\' -type f</item>
-        <item>cat &quot;журнал прошивки.txt&quot; | grep ERROR</item>
-        <item>echo first &amp;&amp; echo second</item>
-        <item>local cd &quot;Мои образы&quot; принудительно выбирает хост, в том числе в интерактивном ADB shell.</item>
-<item>local getprop ro.build.version.release запускает диагностику телефона-хоста после включения системной оболочки.</item>
-        <item>adb shell getprop ro.build.version.release выполняется на подключённом устройстве.</item>
-        <item>fastboot getvar product выполняется через USB-соединение приложения.</item>
-        <item>Скрипты и смешанные Fastboot shell-команды требуют export NEKO_USE_DEVICE_BINARIES=1 и подтверждения.</item>
-        <item>Скрипты работают с UID приложения, не от root. su и run-as блокируются заглушками PATH.</item>
-        <item>Отключить системную оболочку: export NEKO_USE_DEVICE_BINARIES=0.</item>
+        <item>Команды выполняются на Android-хосте через /system/bin/sh и системный PATH устройства.</item>
+        <item>Используются системные бинарные файлы Android, доступные приложению; начальная папка — рабочая папка NekoFlash.</item>
+        <item>Примеры: pwd, ls, cd, getprop, id, uname, df, ps, toybox.</item>
+        <item>Используйте adb shell &lt;команда&gt; для выполнения на подключённом Android-устройстве.</item>
+        <item>Используйте fastboot &lt;команда&gt; для выполнения на подключённом загрузчике.</item>
     </string-array>
     <string name="local_terminal_wait_local">Локальная команда уже выполняется. Дождитесь завершения или нажмите «%1$s».</string>
     <string name="local_terminal_wait_usb">Дождитесь завершения USB-операции перед запуском локальной команды.</string>
@@ -302,6 +286,12 @@
     <string name="settings_open_battery">🔋  Оптимизация батареи</string>
     <string name="terminal_batch_syntax_hint">💡 Это синтаксис ПК-батника/shell-скрипта («%1$s»), а не команда fastboot/adb — у устройства нет такой wire-команды. Откройте .bat/.sh файл и выполняйте fastboot/adb-команды из него по одной, без служебных строк echo/if/for/set/pause/label.</string>
     <string name="layout_sideload_import">Импорт файла</string>
+    <string name="settings_section_ui">ИНТЕРФЕЙС</string>
+    <string name="settings_theme">Тема приложения</string>
+    <string name="settings_theme_dialog_title">Выберите тему приложения</string>
+    <string name="settings_theme_follow_system">Как в системе</string>
+    <string name="settings_theme_dark">Тёмная</string>
+    <string name="settings_theme_white">Светлая</string>
     <string name="settings_section_system">СИСТЕМА</string>
     <string name="settings_section_service">СЕРВИС</string>
     <string name="settings_section_links">ССЫЛКИ</string>

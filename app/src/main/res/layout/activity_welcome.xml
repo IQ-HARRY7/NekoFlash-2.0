@@ -66,7 +66,7 @@
                     android:shadowDy="2"
                     android:shadowRadius="8"
                     android:text="@string/app_name_flash"
-                    android:textColor="@color/text_primary"
+                    android:textColor="@color/welcome_text_primary"
                     android:textSize="34sp" />
             </LinearLayout>
 
@@ -80,7 +80,7 @@
                 android:shadowDy="1"
                 android:shadowRadius="7"
                 android:text="@string/onboarding_subtitle"
-                android:textColor="@color/text_secondary"
+                android:textColor="@color/welcome_text_secondary"
                 android:textSize="14sp" />
         </LinearLayout>
     </FrameLayout>
@@ -117,7 +117,7 @@
             android:singleLine="true"
             android:ellipsize="end"
             android:text="@string/onboarding_storage_grant"
-            android:textColor="@color/text_primary"
+            android:textColor="@color/welcome_text_primary"
             android:textSize="14sp" />
         <Button
             android:id="@+id/btnPrimaryAction"
@@ -134,7 +134,7 @@
             android:stateListAnimator="@null"
             android:text="@string/onboarding_enter_button"
             android:textAllCaps="false"
-            android:textColor="@color/text_primary"
+            android:textColor="@color/welcome_text_primary"
             android:textSize="13.5sp" />
     </LinearLayout>
 </FrameLayout>

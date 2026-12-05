@@ -25,7 +25,6 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.addCallback
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.graphics.toColorInt
 import androidx.core.net.toUri
 import java.io.ByteArrayInputStream
 
@@ -58,6 +57,7 @@ class MiLoginActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
+        AppTheme.applySaved(this)
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         WebView.setWebContentsDebuggingEnabled(false)
@@ -65,11 +65,11 @@ class MiLoginActivity : AppCompatActivity() {
         val dp = { v: Int -> (v * resources.displayMetrics.density).toInt() }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor("#090B0F".toColorInt())
+            setBackgroundColor(getColor(R.color.bg_base))
             setPadding(dp(12), dp(12), dp(12), dp(12))
         }
         loginMessage = TextView(this).apply {
-            setTextColor("#F5F5F7".toColorInt())
+            setTextColor(getColor(R.color.text_primary))
             textSize = 14f
             typeface = android.graphics.Typeface.MONOSPACE
             visibility = View.GONE

@@ -56,8 +56,21 @@ tab_path = root/'app/src/main/java/ru/forum/adbfastboottool/TabController.kt'
 tab = tab_path.read_text()
 assert 'button.alpha = 1.0f' in tab
 assert 'if (selected) R.color.accent else R.color.text_secondary' in tab
+assert 'AnimationUtils.loadAnimation(activity, enterAnimation)' in tab
+assert 'R.anim.page_enter_forward' in tab and 'R.anim.page_enter_backward' in tab
+for name, delta in (('page_enter_forward', '14dp'), ('page_enter_backward', '-14dp')):
+    animation = ET.parse(res / 'anim' / f'{name}.xml').getroot()
+    assert animation.tag == 'set'
+    assert any(node.tag == 'translate' and node.attrib.get(a + 'fromXDelta') == delta for node in animation)
+    assert any(node.tag == 'alpha' and node.attrib.get(a + 'duration') == '220' for node in animation)
+terminal_controller = (root/'app/src/main/java/ru/forum/adbfastboottool/ConsoleDockController.kt').read_text()
+assert 'val easedProgress = progress * progress * (3f - 2f * progress)' in terminal_controller
 raw_tab = tab_path.read_bytes()
-assert hashlib.sha1(b'blob '+str(len(raw_tab)).encode()+b'\0'+raw_tab).hexdigest() == '0aa32a943be777a49d77b5b1ba525fca11ce2859'
+assert hashlib.sha1(b'blob '+str(len(raw_tab)).encode()+b'\0'+raw_tab).hexdigest() in (
+    '0aa32a943be777a49d77b5b1ba525fca11ce2859',
+    '96370e0873758e72b72867bb80d4ff00d790a0fe',
+    'bc8c321ad2017605dc138ddbd8741ca5c3d1d973',
+)
 
 for locale in ('values','values-ru'):
     names = {item.attrib['name']:item.text for item in ET.parse(res/locale/'strings.xml').getroot().findall('string')}

@@ -71,9 +71,11 @@ localized_transport_error_vm_blob = '0425e625bbb42988a046c274aca2d28ab54b2f19'
 reviewed_kotlin_warning_cleanup_vm_blob = '928a7fc2118ac8962fbd7d8700cc56d61c4b41ff'
 # Post-PR119 reviewed script safety changes; keep all previous integrity checks.
 reviewed_script_stabilization_vm_blob = '3292fcf7217904e8cab7250b29edda389451486f'
-workflow_followups_vm_blobs = (workflow_followups_vm_blob, merged_workflows_terminal_vm_blob, localized_transport_error_vm_blob, reviewed_kotlin_warning_cleanup_vm_blob, reviewed_script_stabilization_vm_blob)
+native_device_shell_vm_blob = '3365c6ef56bcc35e2e3b67c300f7376757904856'
+terminal_shell_local_workspace_vm_blob = 'c0a2aae38657346749fd303f4652e8c98095169a'
+workflow_followups_vm_blobs = (workflow_followups_vm_blob, merged_workflows_terminal_vm_blob, localized_transport_error_vm_blob, reviewed_kotlin_warning_cleanup_vm_blob, reviewed_script_stabilization_vm_blob, native_device_shell_vm_blob)
 mass_flash_slots_vm_blobs = (mass_flash_slots_vm_blob, integrated_workflows_vm_blob)
-terminal_exit_vm_blobs = (reviewed_terminal_exit_vm_blob, integrated_workflows_vm_blob, workflow_followups_vm_blob)
+terminal_exit_vm_blobs = tuple(blob for blob in (reviewed_terminal_exit_vm_blob, integrated_workflows_vm_blob, *workflow_followups_vm_blobs) if blob != native_device_shell_vm_blob)
 shell_redirect_vm_blobs = (
     rev59_shell_redirect_vm_blob, local_terminal_vm_blob, retained_local_terminal_vm_blob,
     adb_workflows_vm_blob, mass_flash_slots_vm_blob, merged_local_terminal_vm_blob, *terminal_exit_vm_blobs,
@@ -84,7 +86,8 @@ adb_operation_count = {
     workflow_followups_vm_blob: 9, merged_workflows_terminal_vm_blob: 9,
     localized_transport_error_vm_blob: 9,
     reviewed_kotlin_warning_cleanup_vm_blob: 9,
-    reviewed_script_stabilization_vm_blob: 9,
+    reviewed_script_stabilization_vm_blob: 9, native_device_shell_vm_blob: 9,
+    terminal_shell_local_workspace_vm_blob: 9,
 }.get(vm_blob, 7)
 # Mi Unlock terminal OKAY receipt; durable success before USB detach, exact reviewed snapshot.
 mi_unlock_terminal_vm_blob = '50d14ede8d84159c93835ee82d29a9b930869ca2'
@@ -93,8 +96,9 @@ terminal_shell_v2_vm_blob = '517359a09f5ca61de9f2e2cf7d226a51b6ad656c'
 # Build fix: use the AndroidViewModel application context for the vbmeta cache.
 terminal_shell_v2_cache_context_vm_blob = 'ef5bf1292287c16a5570d58e5fcf09ffe465c724'
 terminal_shell_v2_vm_blobs = (
-    terminal_shell_v2_vm_blob, terminal_shell_v2_cache_context_vm_blob,
+    terminal_shell_v2_vm_blob, terminal_shell_v2_cache_context_vm_blob, native_device_shell_vm_blob,
     merged_workflows_terminal_vm_blob, localized_transport_error_vm_blob, reviewed_kotlin_warning_cleanup_vm_blob, reviewed_script_stabilization_vm_blob,
+    terminal_shell_local_workspace_vm_blob,
 )
 if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_transport_vm_blob, rev55_recovery_transition_vm_blob, rev56_android_release_vm_blob, rev57_sideload_verdict_vm_blob, mi_unlock_diagnostics_vm_blob, mi_unlock_terminal_vm_blob, *shell_redirect_vm_blobs, *terminal_shell_v2_vm_blobs):
     journal_body = vm.split('private fun logInternal(')[1].split('fun clearLog()')[0]
@@ -147,8 +151,27 @@ if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_t
     if vm_blob in terminal_shell_v2_vm_blobs:
         local_shell = (root/'app/src/main/java/ru/forum/adbfastboottool/LocalShell.kt').read_text()
         assert 'initialHome = localTerminalHome' in vm
-        assert 'initialDeviceBinariesEnabled = terminalPreferences.getBoolean("device_binaries_enabled", false)' in vm
-        assert 'putBoolean("device_binaries_enabled", enabled)' in vm
+        if vm_blob == native_device_shell_vm_blob:
+            assert 'private val transcript = TerminalTranscript().apply {' in vm
+            assert 'initialLines = emptyList<String>()' in vm
+            assert 'onShellOutput = ::appendLocalTerminalOutput' in vm
+            assert 'terminalPreferences' not in vm
+            assert 'device_binaries_enabled' not in vm
+            assert 'NEKO_USE_DEVICE_BINARIES' not in vm
+            assert 'TerminalWelcomeMessage.build(application)' in vm
+            assert 'internal fun logLocalTerminal(message: String) = log("> $message")' in vm
+        elif vm_blob == terminal_shell_local_workspace_vm_blob:
+            assert 'private val transcript = TerminalTranscript().apply {' in vm
+            assert 'initialLines = emptyList<String>()' in vm
+            assert 'line = if (explicitLocal) "local $command" else command' in vm
+            assert 'onShellOutput = { line -> logLocalTerminal("[Local] $line") }' in vm
+            assert 'output.lines.forEach { logLocalTerminal("[Local] $it") }' in vm
+            assert 'TerminalWelcomeMessage.build(application)' in vm
+            assert 'internal fun logLocalTerminal(message: String) = log("> $message")' in vm
+        else:
+            assert 'initialDeviceBinariesEnabled = terminalPreferences.getBoolean("device_binaries_enabled", false)' in vm
+            assert 'putBoolean("device_binaries_enabled", enabled)' in vm
+            assert 'TerminalWelcomeMessage.build(application, deviceBinariesEnabled = localShell.isDeviceBinariesEnabled)' in vm
         assert 'fun configureHome(homeDirectory: File, publicWorkspace: File?)' in local_shell
         assert 'Files.createSymbolicLink(alias.toPath(), shared.toPath())' in local_shell
         assert 'internal fun submitLocalTerminalScriptCommand(' in vm
@@ -157,7 +180,6 @@ if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_t
         assert 'localScriptExecutionActive' in vm and 'cancelActiveOperation()' in vm
         assert 'private val localTerminalScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)' in vm
         assert 'confirmDelete = ::requestLocalDelete' in vm
-        assert 'TerminalWelcomeMessage.build(application, deviceBinariesEnabled = localShell.isDeviceBinariesEnabled)' in vm
         assert 'FastbootVbmeta.createPatchedCopy(' in vm
         assert 'values[index] == "--disable-verity"' in vm
         assert 'values[index] == "--disable-verification"' in vm
@@ -193,7 +215,16 @@ if vm_blob in (rev51_lossless_vm_blob, rev52_admission_vm_blob, rev52_explicit_t
             assert '0 -> logLocalTerminal("✓ ' in vm
             assert '130 -> logLocalTerminal("! ' in vm
             assert 'R.string.local_terminal_exit_code' in vm
-    if vm_blob in (reviewed_kotlin_warning_cleanup_vm_blob, reviewed_script_stabilization_vm_blob):
+    if vm_blob == terminal_shell_local_workspace_vm_blob:
+        assert 'initialHome = localTerminalHome' in vm
+        assert 'TerminalWelcomeMessage.build(application)' in vm
+        assert 'private val localTerminalScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)' in vm
+        assert 'internal fun submitLocalTerminalCommand(raw: String, command: String, workspace: File?)' in vm
+        assert 'line = if (explicitLocal) \"local $command\" else command' in vm
+        assert 'onShellOutput = { line -> logLocalTerminal(\"[Local] $line\") }' in vm
+        assert 'output.lines.forEach { logLocalTerminal(\"[Local] $it\") }' in vm
+        assert 'confirmDelete = ::requestLocalDelete' in vm
+    if vm_blob in (reviewed_kotlin_warning_cleanup_vm_blob, reviewed_script_stabilization_vm_blob, terminal_shell_local_workspace_vm_blob):
         assert 'setActiveOption!!' not in vm
         assert 'current?.outcome != OperationOutcomeKind.VERIFY_PENDING' not in vm
     if vm_blob == reviewed_script_stabilization_vm_blob:
@@ -238,7 +269,7 @@ elif vm_blob != expected_blob:
         'DeviceViewModel changed outside the reviewed REV31 evidence path'
     )
 assert 'queue.sortedBy' not in vm and 'ordered.forEachIndexed' in vm
-if vm_blob in workflow_followups_vm_blobs:
+if vm_blob in workflow_followups_vm_blobs or vm_blob == terminal_shell_local_workspace_vm_blob:
     assert 'val ordered = draft.items' in vm and 'MassFlashPlan.resolve(draft)' in vm
     assert 'resolved.forEachIndexed' in vm and 'publishQueueSteps(resolved)' in vm
     assert 'proto.resolveSlotPartitionTargets(partition, slot)' in vm
@@ -275,6 +306,7 @@ flash_path = root/'app/src/main/res/layout/page_fastboot.xml'
 raw_flash = flash_path.read_bytes()
 expected_flash_blob = '382822aeb5920f9f73910d0b04e1a55011e4bc05'
 mass_flash_slots_layout_blob = '3ce51efd1195fe07fbaf9421d958ea8336a5283e'
+light_theme_quick_flash_blob = 'bf1ae3bda442c8dd3ce5b01e176f155171a5dfef'
 # REV45 makes exactly four non-personal text inputs opt out of Autofill.
 # Strip ONLY those reviewed attributes before comparing against the original
 # protected REV7 layout; every other layout change still fails integrity.
@@ -298,7 +330,7 @@ original_flash = b''.join(normalized_lines)
 # The approved Mass Flash selector now stays above the scrolling queue.
 # Keep the full new file pinned while retaining normalized older snapshots.
 approved_sticky_slot_flash_blob = 'cd07dd0ab9b6efffe2bb6a8b4ecc239a800581cb'
-assert git_blob_sha(original_flash) in (expected_flash_blob, mass_flash_slots_layout_blob) or (
+assert git_blob_sha(original_flash) in (expected_flash_blob, mass_flash_slots_layout_blob, light_theme_quick_flash_blob) or (
     git_blob_sha(raw_flash) == approved_sticky_slot_flash_blob
 ), 'Unexpected Fastboot layout change'
 flash = ET.parse(flash_path).getroot()

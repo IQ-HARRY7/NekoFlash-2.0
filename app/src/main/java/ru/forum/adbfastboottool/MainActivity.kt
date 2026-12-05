@@ -46,7 +46,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
-import androidx.core.graphics.toColorInt
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.core.view.isVisible
@@ -256,6 +255,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        AppTheme.applySaved(this)
         applySavedLanguage()
         super.onCreate(savedInstanceState)
         selectedFastbootSection = savedInstanceState?.getInt("fastboot_section", 0) ?: 0
@@ -1133,10 +1133,6 @@ class MainActivity : AppCompatActivity() {
             is TerminalCommandRoutingPolicy.Route.FastbootShell -> runLocalTerminal(raw, route.command)
             is TerminalCommandRoutingPolicy.Route.InteractiveAdb ->
                 handleInteractiveAdbShellInput(raw, route.type, route.command)
-            is TerminalCommandRoutingPolicy.Route.Context -> {
-                viewModel.log("> $raw")
-                viewModel.log("⚠️ No ADB/Fastboot context selected. Enter the adb or fastboot prefix.")
-            }
         }
     }
 
@@ -1203,42 +1199,18 @@ class MainActivity : AppCompatActivity() {
             viewModel.clearTerminal()
             return
         }
-        val quickOutput = try {
-            viewModel.localShell.quickOutput(command, resources.getStringArray(R.array.local_terminal_help).asList())
-        } catch (_: IllegalArgumentException) {
-            viewModel.logLocalTerminal(getString(R.string.local_terminal_invalid_syntax))
-            return
-        }
+        val quickOutput = viewModel.localShell.quickOutput(
+            command,
+            resources.getStringArray(R.array.local_terminal_help).asList(),
+        )
         if (quickOutput != null) {
             viewModel.logLocalTerminal("${viewModel.localShell.prompt()} $raw")
             if (quickOutput.clearTerminal) viewModel.clearTerminal()
-            quickOutput.lines.forEach(viewModel::logLocalTerminal)
+            quickOutput.lines.forEach(viewModel::appendLocalTerminalOutput)
             return
         }
 
-        val needsWorkspace = try {
-            viewModel.localShell.requiresWorkspace(command)
-        } catch (_: IllegalArgumentException) {
-            viewModel.logLocalTerminal(getString(R.string.local_terminal_invalid_syntax))
-            return
-        }
-        val workspace = if (needsWorkspace) viewModel.localTerminalHome else null
-        val invokesShell = Regex("(?:^|&&|\\|)\\s*(?:local\\s+)?(?:sh|bash)\\s+").containsMatchIn(command)
-        if (invokesShell && !viewModel.localShell.isDeviceBinariesEnabled) {
-            viewModel.logLocalTerminal("⚠️ Shell execution is disabled. Run: export NEKO_USE_DEVICE_BINARIES=1")
-            return
-        }
-        if (invokesShell) {
-            MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.terminal_shell_confirm_title)
-                .setMessage(R.string.terminal_shell_confirm_message)
-                .setPositiveButton(R.string.terminal_script_confirm_continue) { _, _ ->
-                    submitLocalTerminal(raw, command, workspace)
-                }
-                .setNegativeButton(R.string.cancel_upper, null)
-                .show()
-            return
-        }
+        val workspace = if (viewModel.localShell.requiresWorkspace(command)) viewModel.localTerminalHome else null
         submitLocalTerminal(raw, command, workspace)
     }
 
@@ -1935,6 +1907,23 @@ class MainActivity : AppCompatActivity() {
 
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun String.toColorInt(): Int = when (uppercase(Locale.ROOT)) {
+        "#F3F6FA", "#D7DEE8" -> getColor(R.color.text_primary)
+        "#E9782B" -> getColor(R.color.accent)
+        "#AEB8C5", "#AAB6C5" -> getColor(R.color.text_secondary)
+        "#F2B766" -> getColor(R.color.log_warning)
+        "#121A24" -> getColor(R.color.bg_card)
+        "#69C779" -> getColor(R.color.log_success)
+        "#324052" -> getColor(R.color.stroke)
+        "#080D13" -> getColor(R.color.on_accent)
+        "#E06C75" -> getColor(R.color.log_error)
+        "#182330" -> getColor(R.color.bg_elevated)
+        "#758397" -> getColor(R.color.log_system)
+        "#E98B49" -> getColor(R.color.accent_soft)
+        "#6FB7D8" -> getColor(R.color.log_transport)
+        else -> android.graphics.Color.parseColor(this)
+    }
 
     /**
      * Распознаёт строки, скопированные целиком из .bat/.sh flash-скрипта, а не
@@ -3624,7 +3613,7 @@ class MainActivity : AppCompatActivity() {
 
         fun sectionTitle(text: String) = android.widget.TextView(this).apply {
             this.text = text
-            setTextColor("#E9782B".toColorInt())
+            setTextColor(getColor(R.color.accent))
             textSize = 13f
             typeface = android.graphics.Typeface.MONOSPACE
             setPadding(dp(6), dp(18), dp(6), dp(8))
@@ -3633,9 +3622,9 @@ class MainActivity : AppCompatActivity() {
         fun card(): android.widget.LinearLayout = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor("#121A24".toColorInt())
+                setColor(getColor(R.color.bg_card))
                 cornerRadius = dp(12).toFloat()
-                setStroke(dp(1), "#324052".toColorInt())
+                setStroke(dp(1), getColor(R.color.stroke))
             }
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
@@ -3651,13 +3640,13 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(20), dp(14), dp(20), dp(14))
             addView(android.widget.TextView(this@MainActivity).apply {
                 this.text = text
-                setTextColor("#F3F6FA".toColorInt())
+                setTextColor(getColor(R.color.text_primary))
                 textSize = 16f
                 typeface = android.graphics.Typeface.MONOSPACE
             })
             if (sub != null) addView(android.widget.TextView(this@MainActivity).apply {
                 this.text = sub
-                setTextColor("#AEB8C5".toColorInt())
+                setTextColor(getColor(R.color.text_secondary))
                 textSize = 13f
                 typeface = android.graphics.Typeface.MONOSPACE
             })
@@ -3691,13 +3680,13 @@ class MainActivity : AppCompatActivity() {
                     layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     addView(android.widget.TextView(this@MainActivity).apply {
                         this.text = text
-                        setTextColor("#F3F6FA".toColorInt())
+                        setTextColor(getColor(R.color.text_primary))
                         textSize = 16f
                         typeface = android.graphics.Typeface.MONOSPACE
                     })
                     addView(android.widget.TextView(this@MainActivity).apply {
                         this.text = sub
-                        setTextColor("#AEB8C5".toColorInt())
+                        setTextColor(getColor(R.color.text_secondary))
                         textSize = 13f
                         typeface = android.graphics.Typeface.MONOSPACE
                     })
@@ -3713,6 +3702,18 @@ class MainActivity : AppCompatActivity() {
         sysCard.addView(row(getString(R.string.settings_open_permissions)) { showPermissionsDialog() })
         sysCard.addView(row(getString(R.string.settings_open_battery)) { showBatteryOptimizationDialog() })
         container.addView(sysCard)
+
+        container.addView(sectionTitle(getString(R.string.settings_section_ui)))
+        val uiCard = card()
+        val selectedThemeLabel = getString(when (AppTheme.selectedMode(this)) {
+            AppTheme.MODE_DARK -> R.string.settings_theme_dark
+            AppTheme.MODE_WHITE -> R.string.settings_theme_white
+            else -> R.string.settings_theme_follow_system
+        })
+        uiCard.addView(row(getString(R.string.settings_theme), selectedThemeLabel) {
+            showThemeModeDialog()
+        })
+        container.addView(uiCard)
 
         // ── Сервис ──
         container.addView(sectionTitle(getString(R.string.settings_section_service)))
@@ -3740,6 +3741,29 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.settings_telegram_sub)
         ) { openExternalLink(TELEGRAM_URL) })
         container.addView(linksCard)
+    }
+
+    private fun showThemeModeDialog() {
+        val modes = arrayOf(
+            AppTheme.MODE_FOLLOW_SYSTEM,
+            AppTheme.MODE_DARK,
+            AppTheme.MODE_WHITE
+        )
+        val options = arrayOf(
+            getString(R.string.settings_theme_follow_system),
+            getString(R.string.settings_theme_dark),
+            getString(R.string.settings_theme_white)
+        )
+        val checked = modes.indexOf(AppTheme.selectedMode(this)).coerceAtLeast(0)
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.settings_theme_dialog_title)
+            .setSingleChoiceItems(options, checked) { dialog, which ->
+                if (which in modes.indices) AppTheme.setMode(this, modes[which])
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.cancel_upper, null)
+            .show()
     }
 
     private fun openExternalLink(url: String) {

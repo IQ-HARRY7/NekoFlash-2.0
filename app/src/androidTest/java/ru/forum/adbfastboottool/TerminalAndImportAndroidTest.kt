@@ -80,10 +80,13 @@ class TerminalAndImportAndroidTest {
         if (Build.VERSION.SDK_INT >= 33) context.getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.forLanguageTags(tag)
         else AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
     }
-    private fun waitUntil(stage: String = "REV30 asynchronous state", condition: () -> Boolean) {
+    private fun waitUntil(stage: String = "REV30 asynchronous state", condition: () -> Boolean) =
+        waitUntil({ stage }, condition)
+
+    private fun waitUntil(stage: () -> String, condition: () -> Boolean) {
         val deadline = System.nanoTime() + 15_000_000_000L
         while (!condition()) {
-            check(System.nanoTime() < deadline) { "$stage did not settle within 15s" }
+            check(System.nanoTime() < deadline) { "${stage()} did not settle within 15s" }
             Thread.sleep(20)
         }
         instrumentation.waitForIdleSync()
@@ -91,6 +94,12 @@ class TerminalAndImportAndroidTest {
     private fun waitUi(
         scenario: ActivityScenario<MainActivity>,
         stage: String = "REV30 UI",
+        condition: (MainActivity) -> Boolean
+    ) = waitUi(scenario, { stage }, condition)
+
+    private fun waitUi(
+        scenario: ActivityScenario<MainActivity>,
+        stage: () -> String,
         condition: (MainActivity) -> Boolean
     ) = waitUntil(stage) {
         var ready = false; scenario.onActivity { ready = condition(it) }; ready
@@ -569,14 +578,35 @@ class TerminalAndImportAndroidTest {
                 waitUi(scenario, "expanded landscape terminal") {
                     expanded(it) && it.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
                 }
+                waitUi(scenario, "landscape terminal aligned below USB header") { activity ->
+                    activity.findViewById<View>(R.id.consolePanel).top ==
+                        activity.findViewById<View>(R.id.usbHeader).bottom
+                }
                 // API34 can report LANDSCAPE and STATE_EXPANDED before its
                 // final system-bar/IME inset frame. Preserve the strict full
                 // visibility assertion, but wait for the final viewport.
-                waitUi(scenario, "landscape terminal controls fully visible") { activity ->
-                    listOf<View>(
-                        activity.findViewById(R.id.btnConsoleClose),
-                        activity.findViewById(R.id.etCommand)
-                    ).all { view ->
+                var landscapeVisibility = "not measured"
+                waitUi(scenario, { "landscape terminal controls fully visible [$landscapeVisibility]" }) { activity ->
+                    val root = activity.findViewById<View>(R.id.rootCoordinator)
+                    val panel = activity.findViewById<View>(R.id.consolePanel)
+                    val body = activity.findViewById<View>(R.id.consoleBody)
+                    val inputBar = activity.findViewById<View>(R.id.consoleInputBar)
+                    val controls = listOf(
+                        activity.findViewById<View>(R.id.btnConsoleClose),
+                        activity.findViewById<View>(R.id.etCommand)
+                    )
+                    val visibility = controls.map { view ->
+                        val rect = Rect()
+                        val fullyVisible = view.isShown && view.getGlobalVisibleRect(rect) &&
+                            rect.width() == view.width && rect.height() == view.height
+                        "${activity.resources.getResourceEntryName(view.id)}=${fullyVisible}" +
+                            "(${view.width}x${view.height}, visible=${rect.width()}x${rect.height()})"
+                    }
+                    landscapeVisibility = "root=${root.width}x${root.height}, " +
+                        "panelTop=${panel.top}, usbBottom=${activity.findViewById<View>(R.id.usbHeader).bottom}, " +
+                        "panel=${panel.width}x${panel.height}, body=${body.top}..${body.bottom}/h${body.height}, " +
+                        "input=${inputBar.top}..${inputBar.bottom}/h${inputBar.height}, " + visibility.joinToString()
+                    controls.all { view ->
                         val rect = Rect()
                         view.isShown && view.getGlobalVisibleRect(rect) &&
                             rect.width() == view.width && rect.height() == view.height

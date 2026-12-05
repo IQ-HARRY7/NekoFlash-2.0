@@ -3,6 +3,7 @@ package ru.forum.adbfastboottool
 import android.app.Activity
 import android.content.res.ColorStateList
 import android.view.View
+import android.view.animation.AnimationUtils
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 
@@ -28,6 +29,8 @@ class TabController(private val activity: Activity) {
     var commandContext: String = "fastboot"
         private set
 
+    private val pageOrder = listOf("home", "fastboot", "adb", "unlock", "settings")
+
     /** Страница (контент) для каждого таба. */
     private val pages = mapOf(
         "home" to R.id.pageHome,
@@ -50,6 +53,13 @@ class TabController(private val activity: Activity) {
     fun switchTab(tab: String) {
         require(tab in pages) { "Unknown page: $tab" }
         val targetTab = tab
+        val previousIndex = pageOrder.indexOf(selectedWindow)
+        val targetIndex = pageOrder.indexOf(targetTab)
+        val enterAnimation = if (targetIndex >= previousIndex) {
+            R.anim.page_enter_forward
+        } else {
+            R.anim.page_enter_backward
+        }
         selectedWindow = targetTab
 
         // Контекст команды меняется только при входе в ADB/Fastboot-воркфлоу.
@@ -58,8 +68,25 @@ class TabController(private val activity: Activity) {
         }
 
         pages.forEach { (key, viewId) ->
-            activity.findViewById<View>(viewId).visibility =
-                if (key == targetTab) View.VISIBLE else View.GONE
+            val page = activity.findViewById<View>(viewId)
+            if (key == targetTab) {
+                if (page.visibility != View.VISIBLE) {
+                    page.animate().cancel()
+                    page.clearAnimation()
+                    page.alpha = 1f
+                    page.translationX = 0f
+                    page.translationY = 0f
+                    page.visibility = View.VISIBLE
+                    page.startAnimation(AnimationUtils.loadAnimation(activity, enterAnimation))
+                }
+            } else {
+                page.animate().cancel()
+                page.clearAnimation()
+                page.visibility = View.GONE
+                page.alpha = 1f
+                page.translationX = 0f
+                page.translationY = 0f
+            }
         }
 
         tabButtons.forEach { (key, buttonId) ->

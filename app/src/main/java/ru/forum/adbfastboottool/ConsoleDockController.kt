@@ -38,6 +38,7 @@ internal class ConsoleDockController(
     private var imeVisible: Boolean = false
     private var lastPeekLine: String = ""
     private var bodyHeightUpdateQueued: Boolean = false
+    private var bodyHeightUpdatePending: Boolean = false
     private var imeRequestGeneration: Long = 0
 
     /** True while the Console body is visible above its collapsed peek height. */
@@ -68,6 +69,7 @@ internal class ConsoleDockController(
                     }
 
                     override fun onSlide(bottomSheet: View, slideOffset: Float) {
+                        applySheetMotion(slideOffset)
                         scheduleVisibleBodyHeightUpdate()
                     }
                 },
@@ -83,12 +85,17 @@ internal class ConsoleDockController(
         // expanding again makes the Close button feel stuck.
 
         bindWindowInsets()
-        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            val headerHeight = activity.findViewById<View>(R.id.usbHeader).height
-            if (headerHeight > 0 && behavior.expandedOffset != headerHeight) {
-                behavior.expandedOffset = headerHeight
+        val usbHeader = activity.findViewById<View>(R.id.usbHeader)
+        usbHeader.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            syncExpandedOffset()
+        }
+        panel.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (top != oldTop || bottom != oldBottom) {
+                scheduleVisibleBodyHeightUpdate()
             }
-            scheduleVisibleBodyHeightUpdate()
+        }
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            syncExpandedOffset()
         }
 
         renderState(behavior.state)
@@ -172,6 +179,13 @@ internal class ConsoleDockController(
         }
     }
 
+    private fun applySheetMotion(slideOffset: Float) {
+        val progress = slideOffset.coerceIn(0f, 1f)
+        val easedProgress = progress * progress * (3f - 2f * progress)
+        body.alpha = 0.92f + easedProgress * 0.08f
+        body.translationY = (1f - easedProgress) * 8f * activity.resources.displayMetrics.density
+    }
+
     private fun compactPeekText(): String = lastPeekLine.ifBlank {
         activity.getString(R.string.console_peek_hint)
     }
@@ -187,6 +201,11 @@ internal class ConsoleDockController(
 
     private fun renderState(state: Int) {
         isExpanded = state != BottomSheetBehavior.STATE_COLLAPSED
+        when (state) {
+            BottomSheetBehavior.STATE_EXPANDED -> applySheetMotion(1f)
+            BottomSheetBehavior.STATE_HALF_EXPANDED -> applySheetMotion(HALF_EXPANDED_RATIO)
+            BottomSheetBehavior.STATE_COLLAPSED -> applySheetMotion(0f)
+        }
         toggle.text = activity.getString(
             if (isExpanded) R.string.layout_icon_down else R.string.layout_icon_up,
         )
@@ -219,14 +238,31 @@ internal class ConsoleDockController(
      * follow the actual current sheet top; no intermediate resize is discarded
      * from the next frame's observable state.
      */
+    private fun syncExpandedOffset() {
+        val headerHeight = activity.findViewById<View>(R.id.usbHeader).height
+        if (headerHeight > 0 && behavior.expandedOffset != headerHeight) {
+            behavior.expandedOffset = headerHeight
+            panel.requestLayout()
+        }
+        scheduleVisibleBodyHeightUpdate()
+    }
+
     private fun scheduleVisibleBodyHeightUpdate() {
-        if (bodyHeightUpdateQueued) return
+        if (bodyHeightUpdateQueued) {
+            bodyHeightUpdatePending = true
+            return
+        }
         bodyHeightUpdateQueued = true
         panel.postOnAnimation {
             bodyHeightUpdateQueued = false
-            if (!activity.isDestroyed && !activity.isFinishing) {
-                updateVisibleBodyHeight()
+            if (activity.isDestroyed || activity.isFinishing) {
+                bodyHeightUpdatePending = false
+                return@postOnAnimation
             }
+            val repeatAfterLayout = bodyHeightUpdatePending
+            bodyHeightUpdatePending = false
+            updateVisibleBodyHeight()
+            if (repeatAfterLayout) scheduleVisibleBodyHeightUpdate()
         }
     }
 

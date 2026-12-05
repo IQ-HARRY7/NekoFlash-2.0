@@ -112,7 +112,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     val operationActive: LiveData<Boolean> = _operationActive
 
     internal val workspaceImport = WorkspaceImportController(application) { log(it) }
-    private val terminalPreferences = application.getSharedPreferences("local_terminal", Context.MODE_PRIVATE)
     internal val localTerminalHome = File(application.filesDir, "HOME")
     private val publicNekoWorkspace = File(
         Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
@@ -121,11 +120,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     internal val localShell = LocalShell(
         availableSpace = { StatFs(it.absolutePath).availableBytes },
         initialHome = localTerminalHome,
-        initialDeviceBinariesEnabled = terminalPreferences.getBoolean("device_binaries_enabled", false),
-        onDeviceBinariesChanged = { enabled ->
-            terminalPreferences.edit { putBoolean("device_binaries_enabled", enabled) }
-            refreshTerminalWelcome()
-        },
     )
     private val _localTerminalRunning = MutableLiveData(false)
     val localTerminalRunning: LiveData<Boolean> = _localTerminalRunning
@@ -287,10 +281,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun String?.trimToNull(): String? = this?.trim()?.takeIf { it.isNotBlank() }
 
-    private val initialLines = listOf(
-        text(R.string.system_terminal_ready),
-        text(R.string.security_full_terminal_active)
-    )
+    private val initialLines = emptyList<String>()
 
     private var compactPublishScheduled = false
     private val publishCompact = Runnable {
@@ -309,7 +300,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     val logLines: LiveData<List<String>> = _logLines
 
     private val transcript = TerminalTranscript().apply {
-        TerminalWelcomeMessage.build(application, deviceBinariesEnabled = localShell.isDeviceBinariesEnabled).forEach(::append)
+        TerminalWelcomeMessage.build(application).forEach(::append)
     }
     private val _terminalLines = MutableLiveData(transcript.snapshot())
     internal val terminalLines: LiveData<List<String>> = _terminalLines
@@ -335,22 +326,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         if (!terminalPublishScheduled) {
             terminalPublishScheduled = true
             mainHandler.postDelayed(publishTerminal, CompactLogRenderPolicy.RENDER_DEBOUNCE_MS)
-        }
-    }
-    private fun refreshTerminalWelcome() {
-        synchronized(logLock) {
-            val previous = transcript.snapshot()
-            val welcomeCount = previous.takeWhile(TerminalWelcomeMessage::isWelcomeLine).size
-            transcript.clear()
-            TerminalWelcomeMessage.build(
-                getApplication<Application>(),
-                deviceBinariesEnabled = localShell.isDeviceBinariesEnabled,
-            ).forEach(transcript::append)
-            previous.drop(welcomeCount).forEach(transcript::append)
-            if (!terminalPublishScheduled) {
-                terminalPublishScheduled = true
-                mainHandler.postDelayed(publishTerminal, CompactLogRenderPolicy.RENDER_DEBOUNCE_MS)
-            }
         }
     }
     internal fun terminalSnapshot(): List<String> = synchronized(logLock) { transcript.snapshot() }
@@ -431,7 +406,6 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     internal fun refreshLocalTerminalHome() {
         if (!PermissionGate.hasStorage(getApplication())) return
         runCatching { localShell.configureHome(localTerminalHome, publicNekoWorkspace) }
-            .onFailure { logLocalTerminal("⚠️ Shared Download link unavailable: ${it.message ?: it.javaClass.simpleName}") }
     }
 
     init {
@@ -1363,7 +1337,11 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         mainHandler.post(block)
     }
 
-    internal fun logLocalTerminal(message: String) = log("> [Local] $message")
+    internal fun logLocalTerminal(message: String) = log("> $message")
+
+    internal fun appendLocalTerminalOutput(message: String) {
+        synchronized(logLock) { appendTerminalLocked(message) }
+    }
 
     private fun executeScriptFastbootCommand(
         arguments: List<String>,
@@ -1712,75 +1690,29 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     internal fun submitLocalTerminalCommand(raw: String, command: String, workspace: File?): LocalTerminalAdmission =
         launchLocalTerminalCommand(localTerminalScope) { cancellation ->
             logLocalTerminal("${localShell.prompt()} $raw")
-            val localFastboot = fastbootProtocol
-            val localSession = connectionGeneration.get()
-            val localContext = kotlinx.coroutines.currentCoroutineContext()
-            val checkLocalSession = {
-                localContext.ensureActive()
-                cancellation.check()
-                check(localFastboot === fastbootProtocol && localSession == connectionGeneration.get()) {
-                    "Fastboot session changed while running the local command"
-                }
-            }
-            val startedAt = SystemClock.elapsedRealtime()
-            var lastProgressAt: Long? = null
-            fun elapsed(): String {
-                val milliseconds = SystemClock.elapsedRealtime() - startedAt
-                return if (milliseconds < 1_000L) text(R.string.local_terminal_milliseconds, milliseconds)
-                else text(R.string.local_terminal_seconds, milliseconds / 1_000.0)
-            }
-
             try {
+                val explicitLocal = raw.trimStart().let {
+                    it == "local" || (it.startsWith("local") && it.getOrNull(5)?.isWhitespace() == true)
+                }
                 val output = localShell.execute(
-                    line = command,
+                    line = if (explicitLocal) "local $command" else command,
                     workspace = { workspace },
                     cancellation = cancellation,
-                    onCopyProgress = { copiedBytes, totalBytes ->
-                        val now = SystemClock.elapsedRealtime()
-                        val previous = lastProgressAt
-                        if (previous == null || now - previous >= 100L || copiedBytes == totalBytes) {
-                            _localTerminalCopyProgress.postValue(LocalCopyProgress(copiedBytes, totalBytes))
-                            lastProgressAt = now
-                        }
-                    },
                     confirmOverwrite = ::requestLocalOverwrite,
                     confirmDelete = ::requestLocalDelete,
-                    fastbootCommand = { arguments, directory ->
-                        val proto = localFastboot
-                        if (proto == null || !proto.isConnected) {
-                            FastbootShellBridge.Result(1, listOf("❌ No Fastboot device connected"))
-                        } else try {
-                            executeScriptFastbootCommand(arguments, directory, proto, checkLocalSession)
-                        } catch (_: CancellationException) {
-                            FastbootShellBridge.Result(130, listOf("Fastboot command cancelled"))
-                        } catch (error: Exception) {
-                            FastbootShellBridge.Result(1, listOf(error.message ?: error.javaClass.simpleName))
-                        }
-                    },
-                    onShellOutput = ::logLocalTerminal,
+                    onShellOutput = { line -> logLocalTerminal("[Local] $line") },
                 )
                 when {
-                    output == null -> logLocalTerminal(text(R.string.local_terminal_workspace_unavailable))
+                    output == null -> appendLocalTerminalOutput(text(R.string.local_terminal_workspace_unavailable))
                     output.streamedOutput -> Unit
-                    output.lines.isEmpty() -> logLocalTerminal(
-                        text(R.string.local_terminal_working_directory, localShell.prompt(output.directory))
-                    )
-                    else -> output.lines.forEach(::logLocalTerminal)
-                }
-                if (output != null) {
-                    when (output.exitCode) {
-                        0 -> logLocalTerminal("✓ ${text(R.string.local_terminal_finished, elapsed())}")
-                        130 -> logLocalTerminal("! ${text(R.string.local_terminal_cancelled, elapsed())}")
-                        else -> logLocalTerminal(
-                            "✕ ${text(R.string.local_terminal_failed, elapsed(), text(R.string.local_terminal_exit_code, output.exitCode))}"
-                        )
-                    }
+                    output.lines.isEmpty() -> logLocalTerminal("[Local] ${localShell.prompt(output.directory)}")
+                    else -> output.lines.forEach { logLocalTerminal("[Local] $it") }
                 }
             } catch (cancelled: CancellationException) {
-                logLocalTerminal(text(R.string.local_terminal_cancelled, elapsed()))
+                appendLocalTerminalOutput("^C")
                 throw cancelled
             } catch (error: Exception) {
-                logLocalTerminal(text(R.string.local_terminal_failed, elapsed(), error.message ?: error.javaClass.simpleName))
+                appendLocalTerminalOutput(error.message ?: error.javaClass.simpleName)
             }
         }
 
@@ -1850,7 +1782,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                             }
                             result
                         },
-                        onShellOutput = ::logLocalTerminal,
+                        onShellOutput = ::appendLocalTerminalOutput,
                     ) ?: failOperation(text(R.string.local_terminal_workspace_unavailable))
 
                     when {

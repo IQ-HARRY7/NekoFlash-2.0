@@ -6,17 +6,12 @@ package ru.forum.adbfastboottool
  * that session is active, bare input stays device-side unless explicitly forced local.
  */
 internal object TerminalCommandRoutingPolicy {
-    private val adbDeviceDiagnostics = setOf(
-        "getprop", "id", "uname", "uptime", "whoami", "df", "ps", "date",
-    )
-
     sealed interface Route {
         data class Local(val command: String) : Route
         data class Adb(val command: String) : Route
         data class Fastboot(val command: String) : Route
         data class FastbootShell(val command: String) : Route
         data class InteractiveAdb(val raw: String, val type: String, val command: String) : Route
-        data class Context(val raw: String) : Route
     }
 
     fun resolve(
@@ -26,7 +21,6 @@ internal object TerminalCommandRoutingPolicy {
     ): Route {
         val clean = raw.trim()
         val localCommand = extractLocalCommand(clean)
-        val implicitLocalCommand = extractImplicitLocalCommand(clean)
         val explicitLocal = clean == "local" ||
             (clean.startsWith("local") && clean.getOrNull(5)?.isWhitespace() == true)
 
@@ -76,26 +70,13 @@ internal object TerminalCommandRoutingPolicy {
             }
         }
 
-        // Read-only Android diagnostics remain transport commands in ADB mode,
-        // even while an interactive shell session is open. They must use the
-        // managed ADB command path rather than being injected as raw shell text.
-        if (currentContext == "adb" && firstCommand in adbDeviceDiagnostics) {
-            return Route.Adb(clean)
-        }
-
         // An open interactive ADB shell owns bare input. `local ...` and
         // explicit `sh`/`bash` entrypoints above remain host-side overrides.
         if (interactiveAdbShellActive) {
             return Route.InteractiveAdb(clean, explicitType, explicitCommand)
         }
 
-        if (implicitLocalCommand != null) return Route.Local(implicitLocalCommand)
-
-        return when (currentContext) {
-            "adb" -> Route.Adb(clean)
-            "fastboot" -> Route.Fastboot(clean)
-            else -> Route.Context(clean)
-        }
+        return Route.Local(clean)
     }
 
     internal fun hasUnquotedShellControlOperator(command: String): Boolean {

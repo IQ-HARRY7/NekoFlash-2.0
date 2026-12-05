@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.NekoFlash.Splash" parent="@style/Theme.NekoFlash">
+        <item name="android:windowSplashScreenBackground">@color/bg_base</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/ic_launcher_background</item>
+        <item name="android:windowBackground">@color/bg_base</item>
+    </style>
+</resources>

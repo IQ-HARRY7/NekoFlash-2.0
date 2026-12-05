@@ -21,20 +21,16 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 internal class LocalShell(
     private val availableSpace: (File) -> Long,
     initialHome: File? = null,
-    initialDeviceBinariesEnabled: Boolean = false,
-    private val onDeviceBinariesChanged: (Boolean) -> Unit = {},
     private val shellExecutable: File = File("/system/bin/sh"),
 ) {
     data class Output(
         val directory: File?,
         val lines: List<String>,
         val clearTerminal: Boolean = false,
-        val deviceBinariesEnabled: Boolean = false,
         val exitCode: Int = 0,
         val streamedOutput: Boolean = false,
     )
@@ -51,14 +47,12 @@ internal class LocalShell(
     @Volatile private var home: File? = initialHome?.let(::normalizeFile)
     @Volatile private var cwd: File? = home
     @Volatile private var previousCwd: File? = null
-    @Volatile private var deviceBinariesEnabled = initialDeviceBinariesEnabled
     @Volatile private var sharedWorkspace: File? = null
 
     init {
         home?.let { check(it.isDirectory || it.mkdirs()) { "Cannot create terminal HOME: $it" } }
     }
 
-    val isDeviceBinariesEnabled: Boolean get() = deviceBinariesEnabled
     val homeDirectory: File? get() = home
     val workingDirectory: File? get() = cwd
 
@@ -102,61 +96,14 @@ internal class LocalShell(
         } else current.toString()
     }
 
-    fun quickOutput(line: String, help: List<String> = HELP): Output? {
-        if (extractShellInvocation(line) != null) return null
-        if (hasUnsupportedShellSyntax(line)) return null // Route shell expressions to the enabled host shell.
-        val words = tokenize(line)
-        if (line.contains("&&") || line.contains('|')) return null
-        val command = words.firstOrNull()?.value.orEmpty()
-        val args = words.drop(1)
-        return when (command) {
-            "" , "help" -> Output(cwd, help, deviceBinariesEnabled = deviceBinariesEnabled)
-            "echo" -> Output(cwd, listOf(args.joinToString(" ") { it.value }), deviceBinariesEnabled = deviceBinariesEnabled)
-            "clear" -> {
-                require(args.isEmpty()) { "Usage: clear" }
-                Output(cwd, emptyList(), clearTerminal = true, deviceBinariesEnabled = deviceBinariesEnabled)
-            }
-            "export" -> {
-                require(args.size == 1) { "Usage: export NEKO_USE_DEVICE_BINARIES=1 (or 0)" }
-                val assignment = args.single().value
-                require(assignment == "NEKO_USE_DEVICE_BINARIES=1" || assignment == "NEKO_USE_DEVICE_BINARIES=0") {
-                    "Only NEKO_USE_DEVICE_BINARIES=1 or 0 is supported"
-                }
-                deviceBinariesEnabled = assignment.endsWith("=1")
-                onDeviceBinariesChanged(deviceBinariesEnabled)
-                Output(cwd, listOf(
-                    if (deviceBinariesEnabled) "System shell enabled and saved. Scripts run as the app UID with Android's system PATH; use trusted scripts only."
-                    else "System shell disabled and saved. App-managed terminal commands remain available."
-                ), deviceBinariesEnabled = deviceBinariesEnabled)
-            }
-            in COMMANDS, in DEVICE_DIAGNOSTIC_COMMANDS -> null
-            else -> if (deviceBinariesEnabled) null else Output(
-                cwd,
-                listOf("Unknown local command: $command") + help,
-                deviceBinariesEnabled = deviceBinariesEnabled,
-                exitCode = 127,
-            )
-        }
+    fun quickOutput(line: String, help: List<String> = HELP): Output? = when (line.trim()) {
+        "", "help" -> Output(cwd, help)
+        "clear" -> Output(cwd, emptyList(), clearTerminal = true)
+        else -> null
     }
 
-    fun requiresWorkspace(line: String): Boolean {
-        if (extractShellInvocation(line) != null) return true
-        val clauses = splitOutsideQuotes(line, "&&")
-        return clauses.any { clause ->
-            splitOutsideQuotes(clause, "|").any { stage ->
-                val tokens = tokenize(stage.trim()).let { values ->
-                    if (values.firstOrNull()?.value == "local") values.drop(1) else values
-                }
-                val name = tokens.firstOrNull()?.value.orEmpty()
-                val args = tokens.drop(1)
-                when (name) {
-                    "pwd", "ls", "cd", "find", "mkdir", "cp", "mv", "rm", "sh", "bash" -> true
-                    "grep" -> args.size == 2
-                    "cat" -> args.isNotEmpty()
-                    else -> false
-                }
-            }
-        }
+    fun requiresWorkspace(line: String): Boolean = line.trim().let {
+        it.isNotEmpty() && it != "help" && it != "clear"
     }
 
     private data class ShellInvocation(val name: String, val command: String)
@@ -221,161 +168,71 @@ internal class LocalShell(
         onShellOutput: (String) -> Unit = {},
         confirmOverwrite: suspend (File) -> Boolean,
     ): Output? = lock.withLock {
-        var committedOutput: Output? = null
-        try {
-            withContext(Dispatchers.IO) {
-                val context = currentCoroutineContext()
-                val checkCancelled = {
-                    context.ensureActive()
-                    cancellation.check()
-                }
-                checkCancelled()
-
-                var root: File? = null
-                suspend fun workspaceRoot(): File? {
-                    if (root == null) {
-                        root = home ?: workspace()?.let(::normalizeFile) ?: return null
-                    }
-                    val activeRoot = root ?: return null
-                    require(activeRoot.isDirectory) { "Terminal HOME is unavailable: $activeRoot" }
-                    if (home == null) {
-                        home = activeRoot
-                        cwd = activeRoot
-                    }
-                    return activeRoot
-                }
-
-                val shellInvocation = extractShellInvocation(line)
-                if (shellInvocation != null) {
-                    require(deviceBinariesEnabled) {
-                        "Local shell is disabled. Run: export NEKO_USE_DEVICE_BINARIES=1"
-                    }
-                    val activeRoot = workspaceRoot() ?: return@withContext null
-                    val shellArgs = if (requiresSystemShellEvaluation(shellInvocation.command)) {
-                        listOf("-c", shellInvocation.command)
-                    } else {
-                        tokenize(shellInvocation.command).drop(1).map { it.value }
-                    }
-                    val shellResult = runSystemShell(
-                        shellName = shellInvocation.name,
-                        args = shellArgs,
-                        directory = cwd?.takeIf(File::isDirectory) ?: activeRoot,
-                        fastbootCommand = fastbootCommand,
-                        onOutput = onShellOutput,
-                        checkCancelled = checkCancelled,
-                    )
-                    return@withContext Output(
-                        directory = cwd ?: activeRoot,
-                        lines = shellResult.second,
-                        deviceBinariesEnabled = deviceBinariesEnabled,
-                        exitCode = shellResult.first,
-                        streamedOutput = true,
-                    )
-                }
-
-                val hostLine = line.trim().let { raw ->
-                    if (raw == "local") "" else if (raw.startsWith("local") && raw.getOrNull(5)?.isWhitespace() == true) {
-                        raw.substring(5).trimStart()
-                    } else raw
-                }
-                val firstHostCommand = hostLine.takeWhile { !it.isWhitespace() }
-                val managedCommands = COMMANDS + DEVICE_DIAGNOSTIC_COMMANDS + STATEFUL_COMMANDS +
-                    SHELL_COMMANDS + setOf("echo", "help")
-                if (deviceBinariesEnabled &&
-                    (firstHostCommand !in managedCommands || hasUnsupportedShellSyntax(hostLine))
-                ) {
-                    val activeRoot = workspaceRoot() ?: return@withContext null
-                    val shellResult = runSystemShell(
-                        shellName = "sh",
-                        args = listOf("-c", hostLine),
-                        directory = cwd?.takeIf(File::isDirectory) ?: activeRoot,
-                        fastbootCommand = fastbootCommand,
-                        onOutput = onShellOutput,
-                        checkCancelled = checkCancelled,
-                    )
-                    return@withContext Output(
-                        directory = cwd ?: activeRoot,
-                        lines = shellResult.second,
-                        deviceBinariesEnabled = deviceBinariesEnabled,
-                        exitCode = shellResult.first,
-                        streamedOutput = true,
-                    )
-                }
-                require(!hasUnsupportedShellSyntax(hostLine)) {
-                    "Enable the system shell to run redirection, command separators, substitutions, or external commands."
-                }
-
-                val clauses = splitOutsideQuotes(line, "&&")
-                require(clauses.none(String::isBlank)) { "Missing command around &&" }
-                var previousExitCode = 0
-                val outputLines = mutableListOf<String>()
-                var clearTerminal = false
-                var streamedOutput = false
-
-                for (clause in clauses) {
-                    checkCancelled()
-                    if (previousExitCode != 0) break
-                    val stages = splitOutsideQuotes(clause, "|")
-                    require(stages.none(String::isBlank)) { "Missing command around |" }
-                    var input: List<String>? = null
-                    var finalCommand = ""
-
-                    for (stage in stages) {
-                        checkCancelled()
-                        val tokens = tokenize(stage.trim()).toMutableList()
-                        if (tokens.firstOrNull()?.value == "local") tokens.removeAt(0)
-                        val name = tokens.firstOrNull()?.value.orEmpty()
-                        require(name.isNotEmpty()) { "Missing local command" }
-                        val args = tokens.drop(1)
-                        finalCommand = name
-
-                        if (stages.size > 1 && (name in STATEFUL_COMMANDS || name in SHELL_COMMANDS)) {
-                            throw IllegalArgumentException("'$name' cannot be used in a pipeline")
-                        }
-
-                        val needsWorkspace = when (name) {
-                            "pwd", "ls", "cd", "find", "mkdir", "cp", "mv", "rm", "cat", "grep", "sh", "bash" -> true
-                            else -> false
-                        }
-                        val activeRoot = if (needsWorkspace) {
-                            workspaceRoot() ?: return@withContext null
-                        } else root
-                        val directory = cwd ?: activeRoot
-                        val result = executeCommand(
-                            name = name,
-                            args = args,
-                            input = input,
-                            root = activeRoot,
-                            directory = directory,
-                            cancellation = cancellation,
-                            checkCancelled = checkCancelled,
-                            onCopyProgress = onCopyProgress,
-                            confirmOverwrite = confirmOverwrite,
-                            confirmDelete = confirmDelete,
-                            fastbootCommand = fastbootCommand,
-                            onShellOutput = onShellOutput,
-                            onCommitted = { committedOutput = it },
-                        )
-                        input = result.lines
-                        streamedOutput = streamedOutput || result.streamedOutput
-                        previousExitCode = result.exitCode
-                        if (result.clearTerminal) {
-                            clearTerminal = true
-                            outputLines.clear()
-                        }
-                        outputLines += result.diagnostics
-                    }
-
-                    if (input.isNullOrEmpty() && previousExitCode == 1 && finalCommand == "grep") {
-                        outputLines += "🔎 No matches"
-                    } else {
-                        outputLines += input.orEmpty()
-                    }
-                }
-                Output(cwd, outputLines, clearTerminal, deviceBinariesEnabled, previousExitCode, streamedOutput)
+        withContext(Dispatchers.IO) {
+            val context = currentCoroutineContext()
+            val checkCancelled = {
+                context.ensureActive()
+                cancellation.check()
             }
-        } catch (cancelled: CancellationException) {
-            committedOutput ?: throw cancelled
+            checkCancelled()
+
+            var activeHome = home
+            if (activeHome == null) {
+                activeHome = workspace()?.let(::normalizeFile) ?: return@withContext null
+                require(activeHome.isDirectory) { "Terminal HOME is unavailable: $activeHome" }
+                home = activeHome
+                cwd = activeHome
+            }
+
+            val rawLine = line.trim()
+            val explicitLocal = rawLine == "local" ||
+                (rawLine.startsWith("local") && rawLine.getOrNull(5)?.isWhitespace() == true)
+            val hostLine = if (explicitLocal) rawLine.removePrefix("local").trimStart() else rawLine
+            if (hostLine.isEmpty()) return@withContext Output(cwd, HELP)
+
+            if (explicitLocal && !requiresSystemShellEvaluation(hostLine)) {
+                val tokens = tokenize(hostLine)
+                val name = tokens.firstOrNull()?.value
+                if (name != null && name in COMMANDS) {
+                    val result = executeCommand(
+                        name = name,
+                        args = tokens.drop(1),
+                        input = null,
+                        root = activeHome,
+                        directory = cwd ?: activeHome,
+                        cancellation = cancellation,
+                        checkCancelled = checkCancelled,
+                        onCopyProgress = onCopyProgress,
+                        confirmOverwrite = confirmOverwrite,
+                        confirmDelete = confirmDelete,
+                        fastbootCommand = fastbootCommand,
+                        onShellOutput = onShellOutput,
+                        onCommitted = {},
+                    )
+                    return@withContext Output(
+                        directory = cwd ?: activeHome,
+                        lines = result.lines,
+                        clearTerminal = result.clearTerminal,
+                        exitCode = result.exitCode,
+                    )
+                }
+            }
+
+            val command = runSystemShell(
+                shellName = "sh",
+                args = listOf("-c", hostLine),
+                directory = cwd?.takeIf(File::isDirectory) ?: activeHome,
+                fastbootCommand = fastbootCommand,
+                onOutput = onShellOutput,
+                checkCancelled = checkCancelled,
+                reportWorkingDirectory = true,
+            )
+            Output(
+                directory = cwd ?: activeHome,
+                lines = command.second,
+                exitCode = command.first,
+                streamedOutput = true,
+            )
         }
     }
 
@@ -395,9 +252,6 @@ internal class LocalShell(
         onCommitted: (Output) -> Unit,
     ): CommandResult {
         if (name in SHELL_COMMANDS) {
-            require(deviceBinariesEnabled) {
-                "Local shell is disabled. Run: export NEKO_USE_DEVICE_BINARIES=1"
-            }
             val shellResult = runSystemShell(
                 shellName = name,
                 args = args.map { it.value },
@@ -409,21 +263,6 @@ internal class LocalShell(
             return CommandResult(shellResult.first, shellResult.second, streamedOutput = true)
         }
 
-        if (name == "export") {
-            require(input == null && args.size == 1) {
-                "Usage: export NEKO_USE_DEVICE_BINARIES=1 (or 0)"
-            }
-            val assignment = args.single().value
-            require(assignment == "NEKO_USE_DEVICE_BINARIES=1" || assignment == "NEKO_USE_DEVICE_BINARIES=0") {
-                "Only NEKO_USE_DEVICE_BINARIES=1 or 0 is supported"
-            }
-            deviceBinariesEnabled = assignment.endsWith("=1")
-            onDeviceBinariesChanged(deviceBinariesEnabled)
-            return CommandResult(0, listOf(
-                if (deviceBinariesEnabled) "System shell enabled and saved. Scripts run as the app UID with Android's system PATH; use trusted scripts only."
-                else "System shell disabled and saved. App-managed terminal commands remain available."
-            ))
-        }
 
         if (name == "clear") {
             require(input == null && args.isEmpty()) { "Usage: clear" }
@@ -436,31 +275,8 @@ internal class LocalShell(
             return CommandResult(0, HELP)
         }
 
-        if (name in DEVICE_DIAGNOSTIC_COMMANDS) {
-            if (!deviceBinariesEnabled) {
-                return CommandResult(127, listOf(
-                    "Device diagnostics are disabled. Run: export NEKO_USE_DEVICE_BINARIES=1"
-                ))
-            }
-            val safeArgs = validateDeviceArguments(name, args)
-            val binary = resolveDeviceCommand(name)
-                ?: return CommandResult(127, listOf("Approved Android diagnostic is unavailable: $name"))
-            return try {
-                runDeviceCommand(binary + safeArgs, input, directory)
-            } catch (error: DeviceCommandUnavailable) {
-                CommandResult(126, listOf("Could not start Android diagnostic '$name': ${error.message}"))
-            }
-        }
 
-        if (name !in COMMANDS) {
-            return if (deviceBinariesEnabled) {
-                CommandResult(126, listOf(
-                    "Command '$name' is not allowed. Device mode exposes read-only diagnostics only: ${DEVICE_DIAGNOSTIC_COMMANDS.sorted().joinToString(", ")}."
-                ))
-            } else {
-                CommandResult(127, listOf("Unknown local command: $name") + HELP)
-            }
-        }
+        if (name !in COMMANDS) return CommandResult(127, listOf("Unknown local command: $name") + HELP)
 
         val terminalHome = requireNotNull(root) { "Terminal HOME is unavailable" }
         val current = requireNotNull(directory)
@@ -583,17 +399,21 @@ internal class LocalShell(
         fastbootCommand: ((List<String>, File) -> FastbootShellBridge.Result)?,
         onOutput: (String) -> Unit,
         checkCancelled: () -> Unit,
+        reportWorkingDirectory: Boolean = false,
     ): Pair<Int, List<String>> = coroutineScope {
         require(args.isNotEmpty()) { "Usage: $shellName SCRIPT [arguments] (interactive shells are not supported by this one-command terminal)" }
         val executable = shellExecutable
         require(executable.isFile && executable.canExecute()) { "System shell is unavailable: ${executable.path}" }
-        val shellPath = executable.canonicalPath
+        val shellPath = executable.absolutePath
         val workingDirectory = directory.takeIf { it.isDirectory } ?: requireNotNull(home)
         val homeDirectory = requireNotNull(home) { "Terminal HOME is unavailable" }
         val binDirectory = File(homeDirectory, "bin")
         check(binDirectory.isDirectory || binDirectory.mkdirs()) { "Cannot create terminal bin directory" }
         val temporaryDirectory = File(homeDirectory, "tmp")
         check(temporaryDirectory.isDirectory || temporaryDirectory.mkdirs()) { "Cannot create terminal temporary directory" }
+        val cwdStateFile = if (reportWorkingDirectory && args.size == 2 && args[0] == "-c") {
+            File.createTempFile("cwd-", ".state", temporaryDirectory)
+        } else null
 
         fun writeExecutable(name: String, content: String) {
             val file = File(binDirectory, name)
@@ -645,21 +465,30 @@ esac
             }
 
             val command = mutableListOf(executable.absolutePath)
-            command += args
+            val processArgs = if (reportWorkingDirectory && args.size == 2 && args[0] == "-c") {
+                listOf("-c", buildString {
+                    append(args[1])
+                    append("\n__nekoflash_status=\$?\n")
+                    append("printf '%s' \"\$PWD\" > \"\$NEKOFLASH_CWD_FILE\"\n")
+                    append("exit \"\$__nekoflash_status\"")
+                })
+            } else args
+            command += processArgs
             val builder = ProcessBuilder(command)
                 .directory(workingDirectory)
                 .redirectErrorStream(true)
             val env = builder.environment()
             env["HOME"] = homeDirectory.absolutePath
             env["PWD"] = workingDirectory.absolutePath
+            env["OLDPWD"] = previousCwd?.absolutePath ?: workingDirectory.absolutePath
             env["TMPDIR"] = temporaryDirectory.absolutePath
             env["SHELL"] = shellPath
-            env["NEKO_USE_DEVICE_BINARIES"] = if (deviceBinariesEnabled) "1" else "0"
+            cwdStateFile?.let { env["NEKOFLASH_CWD_FILE"] = it.absolutePath }
             bridge?.let {
                 env["NEKOFLASH_FASTBOOT_PORT"] = it.port.toString()
                 env["NEKOFLASH_FASTBOOT_TOKEN"] = it.authToken
             }
-            val paths = (listOf(binDirectory.absolutePath) + SYSTEM_PATHS).distinct()
+            val paths = (SYSTEM_PATHS + binDirectory.absolutePath).distinct()
             env["PATH"] = paths.joinToString(":")
             env["LANG"] = "C.UTF-8"
             val process = try { builder.start() } catch (error: IOException) {
@@ -673,13 +502,7 @@ esac
                     process.inputStream.bufferedReader().useLines { sequence ->
                         sequence.forEach { rawLine ->
                             checkCancelled()
-                            val safe = when {
-                                rawLine.contains(Regex("(?i)\\b(error|failed|failure|fatal)\\b")) -> "❌ $rawLine"
-                                rawLine.contains(Regex("(?i)\\b(warning|warn)\\b")) -> "⚠️ $rawLine"
-                                rawLine.contains(Regex("(?i)\\b(success|finished|done|okay)\\b")) -> "✅ $rawLine"
-                                else -> rawLine
-                            }
-                            val rendered = "│ $safe".take(MAX_TEXT_PREVIEW_CHARS)
+                            val rendered = rawLine.take(MAX_TEXT_PREVIEW_CHARS)
                             var publish: String? = null
                             synchronized(lines) {
                                 if (lines.size < MAX_OUTPUT_LINES && totalOutputChars + rendered.length <= MAX_TEXT_OUTPUT_CHARS) {
@@ -687,7 +510,7 @@ esac
                                     totalOutputChars += rendered.length
                                     publish = rendered
                                 } else if (!truncationPublished && lines.size < MAX_OUTPUT_LINES) {
-                                    val marker = "⚠️ Output truncated after $MAX_OUTPUT_LINES lines / $MAX_TEXT_OUTPUT_CHARS characters"
+                                    val marker = "Output truncated after $MAX_OUTPUT_LINES lines / $MAX_TEXT_OUTPUT_CHARS characters"
                                     lines += marker
                                     totalOutputChars += marker.length
                                     truncationPublished = true
@@ -701,11 +524,18 @@ esac
                 val waiter = async(Dispatchers.IO) { process.waitFor() }
                 val exitCode = waiter.await()
                 reader.await()
+                val nextDirectory = cwdStateFile?.takeIf(File::isFile)?.readText()
+                    ?.takeIf(String::isNotEmpty)?.let(::File)?.takeIf(File::isDirectory)?.let(::normalizeFile)
+                if (nextDirectory != null && nextDirectory != cwd) {
+                    previousCwd = cwd
+                    cwd = nextDirectory
+                }
                 exitCode to synchronized(lines) { lines.toList() }
             } finally {
                 if (process.isAlive) process.destroyForcibly()
             }
         } finally {
+            cwdStateFile?.delete()
             bridge?.close()
         }
     }
@@ -1007,118 +837,6 @@ esac
         }
     }
 
-    private suspend fun runDeviceCommand(
-        command: List<String>,
-        input: List<String>?,
-        directory: File?,
-    ): CommandResult = coroutineScope {
-        val process = try {
-            ProcessBuilder(command).apply {
-                directory?.takeIf { it.isDirectory }?.let { this.directory(it) }
-                environment()["PATH"] = SYSTEM_PATHS.joinToString(":")
-                environment()["LANG"] = "C"
-            }.start()
-        } catch (error: IOException) {
-            throw DeviceCommandUnavailable(error)
-        } catch (error: SecurityException) {
-            throw DeviceCommandUnavailable(IOException(error.message ?: "execution denied", error))
-        }
-
-        try {
-            val stdout = async(Dispatchers.IO) { readProcessOutput(process.inputStream) }
-            val stderr = async(Dispatchers.IO) { readProcessOutput(process.errorStream) }
-            val stdin = async(Dispatchers.IO) {
-                try {
-                    process.outputStream.bufferedWriter().use { writer -> input?.forEach { writer.appendLine(it) } }
-                } catch (error: IOException) {
-                    if (process.isAlive) throw error
-                    Unit
-                }
-            }
-            val waiter = async(Dispatchers.IO) { process.waitFor() }
-            val exitCode = withTimeoutOrNull(COMMAND_TIMEOUT_MS) { waiter.await() }
-                ?: throw IOException("Android diagnostic timed out after ${COMMAND_TIMEOUT_MS / 1000}s")
-            stdin.await()
-            val output = stdout.await()
-            val errors = stderr.await().map { "stderr: $it" }
-            CommandResult(exitCode, output, diagnostics = errors)
-        } finally {
-            if (process.isAlive) process.destroyForcibly()
-        }
-    }
-
-    private fun readProcessOutput(stream: java.io.InputStream): List<String> {
-        val lines = mutableListOf<String>()
-        var totalChars = 0
-        var truncated = false
-        stream.bufferedReader().use { reader ->
-            while (true) {
-                val line = StringBuilder()
-                var abbreviated = false
-                var readAny = false
-                var lineTerminated = false
-                while (true) {
-                    val code = reader.read()
-                    if (code < 0) break
-                    if (code == '\n'.code) {
-                        lineTerminated = true
-                        break
-                    }
-                    readAny = true
-                    if (code == '\r'.code) continue
-                    if (line.length < MAX_TEXT_PREVIEW_CHARS) line.append(code.toChar())
-                    else abbreviated = true
-                }
-                if (!readAny && !lineTerminated) break
-                val safeLine = line.toString() + if (abbreviated) " … [line abbreviated]" else ""
-                if (lines.size < MAX_OUTPUT_LINES && totalChars + safeLine.length <= MAX_TEXT_OUTPUT_CHARS) {
-                    lines += safeLine
-                    totalChars += safeLine.length
-                } else {
-                    truncated = true
-                }
-            }
-        }
-        if (truncated && lines.size < MAX_OUTPUT_LINES) lines += "… Device output truncated."
-        return lines
-    }
-
-    private fun resolveDeviceCommand(name: String): List<String>? {
-        if (name !in DEVICE_DIAGNOSTIC_COMMANDS) return null
-        SYSTEM_PATHS.forEach { directory ->
-            val binary = File(directory, name)
-            if (binary.isFile && binary.canExecute()) {
-                val canonical = binary.canonicalFile
-                if (SYSTEM_PATHS.any { canonical.toPath().startsWith(File(it).toPath()) }) {
-                    return listOf(canonical.absolutePath)
-                }
-            }
-        }
-        if (name in TOYBOX_DIAGNOSTIC_APPLETS) {
-            val toybox = File("/system/bin/toybox")
-            if (toybox.isFile && toybox.canExecute()) return listOf(toybox.absolutePath, name)
-        }
-        return null
-    }
-
-    private fun validateDeviceArguments(
-        name: String,
-        args: List<FastbootCommandLine.Token>,
-    ): List<String> {
-        val values = args.map { it.value }
-        val valid = when (name) {
-            "getprop" -> values.size <= 1 && values.all { it.matches(Regex("[A-Za-z0-9_][A-Za-z0-9_.-]*")) }
-            "id" -> values.isEmpty() || (values.size == 1 && values.single() in SAFE_ID_OPTIONS)
-            "uname" -> values.isEmpty() || (values.size == 1 && values.single() in SAFE_UNAME_OPTIONS)
-            "df" -> values.isEmpty() || values == listOf("-h")
-            "ps" -> values.isEmpty() || values == listOf("-A")
-            "uptime", "whoami", "date" -> values.isEmpty()
-            else -> false
-        }
-        require(valid) { "Arguments are not allowed for read-only diagnostic '$name'" }
-        return values
-    }
-
     private fun attributes(file: File): BasicFileAttributes? = try {
         Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
     } catch (_: NoSuchFileException) {
@@ -1172,8 +890,6 @@ esac
         return parts
     }
 
-    private class DeviceCommandUnavailable(cause: IOException) : IOException(cause.message, cause)
-
     private companion object {
         const val MAX_OUTPUT_LINES = 200
         const val MAX_TEXT_PREVIEW_CHARS = 8_192
@@ -1187,25 +903,15 @@ esac
             "/vendor/xbin", "/product/bin", "/odm/bin",
         )
         val COMMANDS = setOf("pwd", "ls", "cd", "find", "grep", "cp", "mv", "mkdir", "cat", "rm")
-        val STATEFUL_COMMANDS = setOf("cd", "export", "clear")
+        val STATEFUL_COMMANDS = setOf("cd", "clear")
         val SHELL_COMMANDS = setOf("sh", "bash")
-        val TOYBOX_DIAGNOSTIC_APPLETS = setOf("id", "uname", "uptime", "df", "ps", "date")
-        val SAFE_ID_OPTIONS = setOf("-u", "-g", "-G", "-n", "-r")
-        val SAFE_UNAME_OPTIONS = setOf("-a", "-s", "-r", "-m", "-n", "-v", "-p", "-o")
         val HELP = listOf(
-            "Commands: help, echo, pwd, ls, cd, find, grep, cp, mv, mkdir, cat, rm, clear",
-            "Bare host commands stay here; use adb shell for the connected device.",
-            "Ambiguous diagnostics follow ADB/Fastboot context; prefix with local for host access.",
-            "&& runs the next command only after success; | passes output to the next command.",
-            "Paths are not workspace-confined: use absolute paths, .., or ~; access is limited by Android permissions.",
-            "HOME is private; ~/Download/NekoFlash links to the public Download/NekoFlash folder when available.",
-            "sh SCRIPT runs Android /system/bin/sh; bash is a compatibility alias to sh (Bash-only syntax may fail).",
-            "Logs and .nekoflash-* staging files can be read but not modified.",
-            "System shell is off by default; enable and save: export NEKO_USE_DEVICE_BINARIES=1",
-            "System shell accepts arbitrary host commands and script syntax when enabled; Android enforces permissions.",
-            "sh and bash scripts receive Android's system PATH and run with this app's UID, not a root sandbox.",
-            "su/run-as are delegated to the installed Android binaries when present, with their normal OS authorization.",
+            "Android host commands run through /system/bin/sh and the system PATH.",
+            "Examples: pwd, ls, cd, find, grep, cp, mv, mkdir, cat, rm, getprop.",
+            "Use adb shell <command> for the connected Android device.",
+            "Use fastboot <command> for the connected bootloader.",
         )
+
     }
 }
 
@@ -1217,8 +923,7 @@ internal fun extractLocalCommand(raw: String): String? {
     if (hasUnsupportedShellSyntax(clean)) return null
     return when (first) {
         "help", "echo", "clear", "pwd", "ls", "cd", "find", "cat", "grep", "cp", "mv", "mkdir", "rm", "sh", "bash",
-        "getprop", "id", "uname", "uptime", "whoami", "df", "ps", "date" -> clean
-        "export" -> clean.takeIf { it.startsWith("export NEKO_USE_DEVICE_BINARIES=") }
+        "getprop", "id", "uname", "uptime", "whoami", "df", "ps", "date", "export" -> clean
         else -> null
     }
 }
@@ -1227,16 +932,6 @@ internal fun extractLocalCommand(raw: String): String? {
  * Commands with both host and Android-device meanings stay in the selected ADB
  * context unless the user explicitly forces the host with `local`.
  */
-internal fun extractImplicitLocalCommand(raw: String): String? {
-    val command = extractLocalCommand(raw) ?: return null
-    val first = command.trimStart().takeWhile { !it.isWhitespace() }
-    return command.takeUnless { first in DEVICE_DIAGNOSTIC_COMMANDS }
-}
-
-private val DEVICE_DIAGNOSTIC_COMMANDS = setOf(
-    "getprop", "id", "uname", "uptime", "whoami", "df", "ps", "date",
-)
-
 private fun hasUnsupportedShellSyntax(line: String): Boolean {
     var quote: Char? = null
     var escaped = false

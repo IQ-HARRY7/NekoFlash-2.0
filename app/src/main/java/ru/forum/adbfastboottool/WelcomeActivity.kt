@@ -33,7 +33,9 @@ class WelcomeActivity : AppCompatActivity() {
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        AppTheme.applySaved(this)
         super.onCreate(savedInstanceState)
+        setTheme(R.style.Theme_NekoFlash)
 
         pendingUsbAttach = intent.getBooleanExtra(EXTRA_PENDING_USB_ATTACH, false)
         if (OnboardingGate.canEnterMain()) {
@@ -90,7 +92,7 @@ class WelcomeActivity : AppCompatActivity() {
             if (storageGranted) R.drawable.ic_status_check_green
             else R.drawable.ic_status_warning_amber, 0, 0, 0
         )
-        tvStorageChip.setTextColor(getColor(R.color.text_primary))
+        tvStorageChip.setTextColor(getColor(R.color.welcome_text_primary))
         tvStorageChip.alpha = 1f
         btnPrimaryAction.text = getString(R.string.onboarding_enter_button)
         btnPrimaryAction.isEnabled = true

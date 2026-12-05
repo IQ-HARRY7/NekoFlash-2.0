@@ -117,7 +117,7 @@
             android:insetBottom="0dp"
             android:text="@string/layout_sideload_start"
             android:textAllCaps="false"
-            android:textColor="#17100A"
+            android:textColor="@color/on_accent"
             android:textSize="15sp"
             android:textStyle="bold"
             app:backgroundTint="@color/accent"

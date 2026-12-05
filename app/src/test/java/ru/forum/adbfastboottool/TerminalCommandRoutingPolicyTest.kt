@@ -28,6 +28,24 @@ class TerminalCommandRoutingPolicyTest {
         )
     }
 
+
+    @Test fun hostBinariesRunLocallyByDefaultInEveryTab() {
+        for (context in listOf("home", "flash", "sideload", "unlock", "settings", "adb", "fastboot")) {
+            assertEquals(
+                TerminalCommandRoutingPolicy.Route.Local("toybox ls -la"),
+                TerminalCommandRoutingPolicy.resolve("toybox ls -la", context, false),
+            )
+            assertEquals(
+                TerminalCommandRoutingPolicy.Route.Local("stat /system/bin/sh"),
+                TerminalCommandRoutingPolicy.resolve("stat /system/bin/sh", context, false),
+            )
+            assertEquals(
+                TerminalCommandRoutingPolicy.Route.Local("getprop ro.build.version.release"),
+                TerminalCommandRoutingPolicy.resolve("getprop ro.build.version.release", context, false),
+            )
+        }
+    }
+
     @Test fun explicitShellEntrypointsNeverInheritTheSelectedDeviceTransport() {
         assertEquals(
             TerminalCommandRoutingPolicy.Route.Local("bash $(ls)"),
@@ -77,17 +95,17 @@ class TerminalCommandRoutingPolicyTest {
         )
     }
 
-    @Test fun ambiguousDeviceDiagnosticsKeepTheSelectedAdbContextUnlessForcedLocal() {
+    @Test fun connectedDeviceCommandsRequireAnExplicitAdbPrefixOutsideInteractiveShell() {
         assertEquals(
-            TerminalCommandRoutingPolicy.Route.Adb("getprop ro.build.version.release"),
+            TerminalCommandRoutingPolicy.Route.Local("getprop ro.build.version.release"),
             TerminalCommandRoutingPolicy.resolve("getprop ro.build.version.release", "adb", false),
         )
         assertEquals(
-            TerminalCommandRoutingPolicy.Route.Local("getprop ro.build.version.release"),
-            TerminalCommandRoutingPolicy.resolve("local getprop ro.build.version.release", "adb", false),
+            TerminalCommandRoutingPolicy.Route.Adb("shell getprop ro.build.version.release"),
+            TerminalCommandRoutingPolicy.resolve("adb shell getprop ro.build.version.release", "home", false),
         )
         assertEquals(
-            TerminalCommandRoutingPolicy.Route.Adb("getprop ro.build.version.release"),
+            TerminalCommandRoutingPolicy.Route.InteractiveAdb("getprop ro.build.version.release", "adb", "getprop ro.build.version.release"),
             TerminalCommandRoutingPolicy.resolve("getprop ro.build.version.release", "adb", true),
         )
     }

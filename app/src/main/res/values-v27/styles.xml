@@ -2,6 +2,6 @@
 <resources>
     <!-- API 27+ override. Explicit parent prevents dotted-name implicit inheritance from @style/Theme. -->
     <style name="Theme.NekoFlash" parent="@style/NekoFlashThemeBase">
-        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowLightNavigationBar">@bool/light_system_bar_icons</item>
     </style>
 </resources>
